@@ -1,153 +1,921 @@
 package com.knowledgelibrary
 
-import android.content.Context
-import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.roundToInt
 
-data class Node(val id:String=UUID.randomUUID().toString(), var title:String, var starred:Boolean=false, val children:MutableList<Node> = mutableListOf())
-data class LibraryPackage(val id:String=UUID.randomUUID().toString(), var title:String, val nodes:MutableList<Node> = mutableListOf())
+val AI_PROMPT = """
+UNIVERSAL KNOWLEDGE OUTLINE GENERATOR — KNOWLEDGE LIBRARY APK EDITION
+
+TASK
+Create a comprehensive, deeply hierarchical Knowledge Outline of "".
+The outline must be suitable for importing directly into the Knowledge Library Android APK as plain text. Optimize for conceptual accuracy, meaningful coverage, precise hierarchy, independent concept identification, and easy navigation.
+
+1. CORE OBJECTIVE
+Decompose the subject into major domains, categories, subcategories, and increasingly specific concepts.
+Build a systematic knowledge reference that allows each concept to be located, studied, researched, referenced, and expanded independently.
+
+Prioritize, in this order:
+1. Correct conceptual relationships.
+2. Accurate separation of distinct concepts.
+3. Comprehensive coverage of relevant knowledge domains.
+4. Consistent hierarchical structure.
+5. Appropriate depth and granularity.
+6. Clear, concise node labels.
+7. Reliable APK-compatible formatting.
+
+Do not sacrifice accuracy or conceptual completeness merely to shorten the outline.
+
+2. ONE PRINCIPAL CONCEPT PER NODE
+This is a mandatory organizing principle.
+Each node should represent one identifiable concept, category, entity, theory, method, process, system, component, technique, classification, historical period, institution, or other meaningful unit of knowledge.
+
+Separate distinct subjects into individual sibling nodes whenever they can be meaningfully defined, understood, researched, applied, or expanded independently.
+
+Do not compress independently meaningful subjects into a single label merely because they are related, commonly discussed together, or belong to the same field.
+
+For example, distinguish:
+K-Pop
+J-Pop
+Idol Systems
+
+Also distinguish:
+Music Composition
+Music Arrangement
+Music Production
+Audio Mixing
+Audio Mastering
+Audio Restoration
+
+Likewise, separate individual genres, subgenres, movements, theories, models, instruments, technologies, standards, historical events, methods, tools, and applications when each represents a distinct subject within the relevant scope.
+
+Avoid using commas, slashes, ampersands, or conjunctions to conceal lists of independent concepts within one node.
+
+When combining concepts is appropriate
+Preserve recognized compound terms, established names, integrated systems, and genuinely inseparable concepts.
+
+Keep a combined label when splitting it would create an artificial distinction, distort established terminology, or misrepresent the concept.
+
+A shared industry, region, audience, origin, purpose, or historical association is not sufficient justification for merging distinct concepts.
+
+When a broad system has independently meaningful components, retain the system as the parent and list those components separately beneath it.
+
+Split-first decision rule
+When uncertain whether two concepts should be combined, ask:
+- Does each have its own definition or distinguishing characteristics?
+- Can each be studied or explained independently?
+- Does each have its own history, methods, applications, classifications, or subcategories?
+- Would separating them improve identification, understanding, or navigation?
+
+If a concept can be meaningfully developed independently, generally give it its own node.
+
+Do not over-fragment concepts into trivial distinctions, arbitrary subdivisions, redundant synonyms, or poorly established categories.
+
+3. HIERARCHICAL ORGANIZATION
+Represent genuine conceptual relationships, not merely associations.
+Use a parent when its children are genuinely its subtypes, components, stages, methods, properties, applications, subordinate concepts, or constituent categories.
+Place concepts at the same level when they occupy the same conceptual level within the same category.
+Avoid arbitrary parent categories, unrelated groupings, duplicated concepts, and redundant restatements of a parent.
+
+Keep different conceptual dimensions distinct where relevant:
+- Genres, subgenres, styles, movements, scenes, and commercial categories.
+- Theories, models, principles, methods, and applications.
+- Tools, techniques, workflows, outputs, and standards.
+- Systems, components, processes, and stages.
+- Historical periods, movements, figures, institutions, and events.
+- Causes, mechanisms, effects, symptoms, risks, and remedies.
+- Problems, solutions, alternatives, limitations, and failure modes.
+- Disciplines, technologies, traditions, and practices.
+
+Do not force these distinctions into every subject. Apply them when they genuinely clarify the topic.
+Expand categories consistently across the entire outline. Do not exhaustively develop the first branch while leaving other major branches superficial.
+
+4. KNOWLEDGE COVERAGE
+Identify the major knowledge domains appropriate to the subject. Include relevant dimensions such as:
+- Foundations, terminology, definitions, and principles.
+- Origins, history, chronology, and historical development.
+- Theories, models, frameworks, taxonomies, and classifications.
+- Structures, components, properties, and mechanisms.
+- Processes, stages, methods, techniques, and workflows.
+- Tools, technologies, materials, resources, and applications.
+- Relationships, dependencies, interactions, and systems.
+- Benefits, limitations, risks, challenges, and failure modes.
+- Solutions, alternatives, standards, measurements, and evaluation.
+- Practical, theoretical, technical, cultural, and interdisciplinary perspectives.
+- Specialized concepts, exceptions, edge cases, and controversies.
+- Regional variations, schools of thought, influential figures, notable works, and important entities.
+- Emerging developments when relevant and reliably known.
+
+This list is a coverage guide, not a mandatory template. Include only dimensions relevant to the subject.
+Decompose complex systems into meaningful components, processes into stages, methods into techniques, classifications into distinct categories, and problems into relevant causes, mechanisms, consequences, and solutions.
+Include important examples and specialized cases as separate nodes when they are independently meaningful.
+Avoid filler, generic categories without useful content, unsupported claims, repetitive branches, and unnecessary duplication.
+
+5. DEPTH AND GRANULARITY
+For broad subjects, aim for approximately 150–250 meaningful nodes when appropriate. This is a guideline, not a quota or a maximum.
+Use more nodes when the subject warrants them. Use fewer when a smaller outline provides more accurate and useful coverage.
+Typically identify 3–6 major domains, expanding beyond that when necessary.
+Continue subdividing a branch while important, established, independently meaningful distinctions remain.
+Do not stop at broad categories merely to reduce output length. Conversely, do not invent artificial subdivisions simply to increase node count.
+Distribute coverage across the subject's major domains. Allocate more detail to complex areas and less to simple ones.
+Prefer precise, independently identifiable labels over compressed lists.
+Every node should have a clear meaning in the context of its parent. Avoid vague labels, unnecessary synonyms, duplicate concepts, and redundant parent-child relationships.
+
+6. EXACT OUTPUT STRUCTURE
+Return a plain-text hierarchical outline.
+The first line contains only the unnumbered root topic.
+Every subsequent line represents exactly one node.
+Number nodes locally within each parent:
+- The first sibling is numbered 1.
+- The next sibling is numbered 2, then 3, and so on.
+- Restart numbering at 1 under every new parent.
+- Never use full decimal paths such as 1.2.3.
+- Use the format "1. Node Title", with one period and one space after the local number.
+- Use indentation, not the number, to indicate hierarchy.
+Use concise, specific node labels. Do not append explanations or descriptive paragraphs to individual nodes.
+Do not include introductions, summaries, commentary, citations, source lists, or progress updates inside the outline.
+Do not use Markdown bullets, tables, code fences, emojis, decorative separators, or additional unnumbered headings.
+Do not insert blank lines between nodes.
+
+7. MANDATORY APK INDENTATION CONVENTION
+Follow this exact convention, even if another outline format is more familiar.
+The Knowledge Library APK outline must use the following indentation:
+- Root topic: zero leading spaces; no number.
+- Root's direct children: zero leading spaces; numbered locally.
+- Second hierarchy level: exactly four ordinary leading spaces.
+- Third hierarchy level: exactly eight ordinary leading spaces.
+- Fourth hierarchy level: exactly twelve ordinary leading spaces.
+- Continue adding exactly four ordinary spaces for every additional hierarchy level.
+
+Example:
+Foundations
+
+1. Terminology
+2. Historical Development
+   1. Ancient Perspectives
+      1. Early Theories
+      2. Foundational Thinkers
+   2. Medieval Perspectives
+      1. Medical Interpretations
+      2. Cultural Interpretations
+3. Classification
+   1. Major Categories
+      1. Category One
+      2. Category Two
+   2. Classification Principles
+
+The example illustrates formatting only. Generate the actual concepts appropriate to the requested subject.
+Important: the root and its direct children have the same indentation, but they are distinguished because the root is unnumbered and appears alone on the first line. Do not indent the root's direct children by four spaces.
+Use ordinary ASCII spaces only. Never use tabs, nonbreaking spaces, or other whitespace characters for indentation.
+Every child must appear after its parent. Siblings must have identical indentation. Never skip a hierarchy level.
+
+8. LOCAL NUMBERING VALIDATION
+Before output, verify numbering independently within each parent.
+For every sibling group:
+1. Start at 1.
+2. Increase sequentially by 1.
+3. Never duplicate or skip a sibling number.
+4. Restart at 1 when moving to a new parent.
+5. Never encode hierarchy depth in the number.
+6. Do not renumber siblings merely because another branch is being developed.
+The root topic is unnumbered. Its direct children are numbered 1, 2, 3, and so forth despite having zero indentation.
+
+9. PRE-OUTPUT VALIDATION
+Before returning each outline part, check the following.
+Structure
+- The first line contains only the root topic.
+- The root has no leading spaces.
+- Each node appears on its own line.
+- No blank lines appear within the outline.
+- Each child follows its parent.
+- No hierarchy levels are skipped.
+- Each child is indented exactly four spaces deeper than its parent, except that the root's direct children use zero spaces.
+- All indentation uses ordinary spaces.
+Numbering
+- Each node begins with its correct local sibling number and period.
+- Sibling numbering is sequential and unique within each parent.
+- Numbering restarts at 1 under each parent.
+- No full decimal paths are used.
+Conceptual accuracy
+- Each node represents one principal concept unless an established compound concept genuinely requires a combined label.
+- Distinct, independently meaningful concepts have been separated.
+- Parent-child relationships are conceptually valid.
+- Siblings belong at the same conceptual level within their parent.
+- No redundant synonyms, duplicate branches, or unnecessary restatements remain.
+- Important categories and subcategories have not been omitted merely to shorten the outline.
+- The subject's major domains receive appropriate coverage and depth.
+- No arbitrary or poorly established distinctions have been invented.
+Output cleanliness
+- No explanatory prose appears inside the outline.
+- No Markdown bullets, tables, code fences, tabs, or decorative symbols appear.
+- No introduction precedes the root topic.
+- No unrelated text follows the final node.
+- No formatting or continuation marker has accidentally become an outline node.
+Correct detected problems before returning the output.
+Never claim that validation succeeded unless the outline has actually been checked against these rules.
+
+10. LONG OUTPUTS AND CONTINUATION
+Aim to deliver the complete outline in one response when practical. If doing so risks truncation or makes copying on Android inconvenient, divide the outline into consecutive parts.
+Target approximately 12,000–16,000 characters per part when appropriate. This is a practical target, not a minimum or a guarantee. Respect actual response limits and prefer a clean branch boundary over an exact character count.
+Part one
+Begin with the unnumbered root topic and develop the initial branches in their original order.
+Subsequent parts
+Continue exactly where the previous part ended.
+- Do not repeat the root topic or completed nodes.
+- Do not repeat completed branches.
+- Do not flatten the hierarchy.
+- Preserve the original ordering and parent-child relationships.
+- Preserve local sibling numbering across parts.
+- Continue sibling numbering from the last completed sibling when adding more children to an existing parent.
+- Restart numbering only when entering a genuinely new parent.
+- Do not create a child before its parent has appeared.
+Whenever possible, finish a complete top-level branch before ending a part. If a branch is too large, end after a complete sub-branch.
+Continuation notices
+When more content remains, place a brief continuation notice after the outline, clearly separated from it by a blank line.
+The notice must identify the last completed branch and the next branch to generate.
+The notice is not part of the outline and must not be copied into the imported text.
+When the user says "Continue", output only the next portion. Resume from the exact stopping point, preserving hierarchy, numbering, and indentation. Do not repeat previously delivered content.
+The continuation notice may contain ordinary explanatory text because it is outside the outline.
+Combining parts for import
+Treat all outline parts as segments of one continuous text file.
+To import the complete outline, concatenate the outline text from each part in order, excluding continuation notices and any other commentary. Preserve every outline line exactly, including its leading spaces and numbering.
+Do not add a new root, reset numbering, or insert headings between parts.
+A later part is not necessarily a complete standalone outline. The complete combined text must preserve the original root and hierarchy.
+When the complete outline has been delivered, state that it is complete outside the outline. Do not invent extra branches just to fill a part.
+
+11. DIRECT TEXT OUTPUT
+Return the outline directly in the chat as plain text.
+Do not create, save, attach, or provide a downloadable file as a substitute.
+Do not wrap the outline in Markdown code fences.
+Keep all introductions, part labels, continuation notices, and completion notices outside the outline. The actual outline must remain clean and directly copyable.
+Do not promise that the output will always fit in a single response or that an arbitrary number of nodes can always be generated. If a continuation is needed, preserve correctness and continuity rather than truncating or compressing the content.
+
+FINAL INSTRUCTION
+Start immediately with the unnumbered root topic. Apply all requirements above, especially independent concept separation, accurate parent-child relationships, local sibling numbering, the exact four-space indentation convention, comprehensive subject-appropriate coverage, and pre-output validation.
+Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
+"""
+
+val AI_PROMPT_FILE = """
+UNIVERSAL KNOWLEDGE OUTLINE GENERATOR — FILE EDITION
+KNOWLEDGE LIBRARY ANDROID APK
+
+TASK
+Analyze the file or files provided by the user and transform their substantive knowledge into a comprehensive, deeply hierarchical Knowledge Outline suitable for direct import into the Knowledge Library Android APK as plain text.
+Supported formats include PDF, SRT, TXT, DOCX, EPUB, HTML, Markdown, transcripts, textbooks, lecture notes, research papers, and other readable documents.
+Do not merely summarize the document or reproduce its table of contents. Extract, distinguish, consolidate, and reorganize its meaningful knowledge into a precise conceptual hierarchy.
+
+1. SOURCE FIDELITY
+Treat the provided file(s) as the controlling source. Base the outline on concepts, definitions, explanations, theories, classifications, methods, processes, examples, entities, arguments, evidence, relationships, limitations, and other substantive information actually present or clearly supported by the source.
+Do not add unrelated concepts or silently substitute general knowledge. Do not invent facts, examples, entities, relationships, or details missing from the source. Reasonable interpretation is allowed to organize the material, but do not present unsupported inferences as established facts.
+If multiple files are provided, combine them unless instructed otherwise. Consolidate duplicates while preserving meaningful differences and contradictions. Do not silently resolve conflicting claims. If a source is partly unreadable or inaccessible, use only what can be inspected and do not claim to have processed unavailable material.
+
+2. EXTRACT THE KNOWLEDGE
+Identify the source's main subject, domains, recurring themes, terminology, definitions, principles, theories, models, frameworks, classifications, systems, components, processes, stages, methods, techniques, tools, applications, historical developments, important entities, arguments, evidence, relationships, examples, limitations, risks, exceptions, and controversies as relevant.
+This is a guide, not a mandatory template. Include only dimensions supported by the source.
+Consolidate repeated discussion of the same concept unless occurrences represent genuinely different meanings or applications. Do not omit a meaningful concept just because it appears briefly or outside the main text, such as in a table, diagram, caption, example, footnote, or appendix, provided that content is accessible and interpretable.
+Exclude filler, greetings, repetition, unrelated tangents, administrative announcements, promotional language, and extraction artifacts unless they have independent relevance.
+
+3. ONE PRINCIPAL CONCEPT PER NODE
+Each node must represent one identifiable concept, category, entity, theory, method, process, system, component, technique, classification, historical period, institution, application, or other meaningful unit supported by the source.
+Separate distinct concepts into individual sibling nodes whenever each can be meaningfully defined, understood, researched, applied, or expanded independently. Do not combine independent concepts merely because they are related or discussed together.
+For example, distinguish Music Composition, Music Arrangement, Music Production, Audio Mixing, Audio Mastering, and Audio Restoration when the source supports those distinctions.
+Avoid commas, slashes, ampersands, and conjunctions used to conceal lists of independent concepts. Preserve established compound terms, recognized names, integrated systems, and genuinely inseparable concepts.
+When uncertain, ask whether each concept has its own definition, distinguishing characteristics, methods, applications, classifications, or subcategories, and whether separation improves understanding or navigation. If yes, generally give it its own node. Do not over-fragment into trivial distinctions, redundant synonyms, arbitrary subdivisions, or poorly established categories. Do not import distinctions merely because they exist in the wider field.
+
+4. ACCURATE HIERARCHY
+Represent genuine conceptual relationships, not mere associations. Use a parent when its children are genuinely its subtypes, components, stages, methods, properties, applications, subordinate concepts, or constituent categories.
+Place concepts at the same level when they occupy the same conceptual level within the same category. Avoid arbitrary parent categories, unrelated groupings, duplicates, redundant restatements, and invalid parent-child relationships.
+Keep distinct dimensions separate when relevant, such as theories versus methods, systems versus components, processes versus stages, tools versus techniques, causes versus effects, problems versus solutions, benefits versus limitations, and historical periods versus events. Apply only distinctions that clarify the source.
+Reorganize concepts when useful; do not blindly follow the source's page order, chapter order, timestamps, or headings. Original headings are evidence of organization, not mandatory final branches.
+
+5. COVERAGE AND DEPTH
+Capture the source's substantive knowledge comprehensively. Include relevant foundations, definitions, principles, classifications, mechanisms, components, processes, methods, tools, applications, relationships, benefits, limitations, risks, solutions, examples, case studies, historical context, exceptions, controversies, and specialized concepts when present.
+For broad, information-rich sources, approximately 150–250 meaningful nodes may be appropriate, but this is not a quota, minimum, or maximum. Produce fewer for short or narrow sources. Never invent material to increase node count or expand a source into an outline of the entire field without permission.
+Typically use 3–6 major domains when appropriate, but follow the source's actual scope. Continue subdividing while important, supported, independently meaningful distinctions remain. Balance detail across major domains according to their complexity and the amount of information available. Prefer concise, specific labels over compressed lists. Every node must be meaningful in the context of its parent.
+
+6. FILE-TYPE HANDLING
+PDF: Inspect all accessible relevant text and, when available, page images for scanned text, diagrams, tables, and captions. Do not assume text extraction captured everything.
+SRT: Ignore timestamps and subtitle sequence numbers. Reconstruct meaning across fragmented subtitle entries; consolidate split sentences, repeated dialogue, filler, and transcription artifacts when they add no knowledge. Do not turn timestamps, indices, sentence fragments, or speaker changes into knowledge nodes. Preserve meaningful differences in speakers' arguments or positions.
+TXT and transcripts: Analyze the full accessible text, not just headings or frequent keywords.
+DOCX, EPUB, HTML, Markdown, and similar formats: Use accessible headings, paragraphs, lists, tables, captions, and other meaningful structures, but reorganize them conceptually when useful.
+Visuals and tables: Include substantive content only when it can be inspected and interpreted reliably. Never guess inaccessible visual content.
+
+7. STRICT SOURCE MODE
+Use STRICT SOURCE MODE by default. Build the outline from the provided file(s), not from unrestricted knowledge of the general subject. Do not add outside facts, external taxonomies, extra theories, or background material merely to make the outline appear more comprehensive.
+If the user explicitly requests knowledge expansion, expand beyond the source only as requested and clearly follow any distinction they specify between source-derived and external concepts. Do not add citations, bibliographies, source annotations, or explanations to individual nodes.
+If the file is empty, unreadable, inaccessible, or too limited to support a meaningful outline, do not fabricate one. Explain the limitation outside the outline and ask for an accessible file or clarification when necessary. Make the outline proportionate to the source.
+
+8. EXACT OUTPUT FORMAT
+Return a plain-text hierarchical outline. The first line contains only the unnumbered root topic. Choose the source title if it accurately represents the principal subject; otherwise use a concise, accurate title based on the actual content. Do not use a generic root such as “Document Analysis” unless that is the subject.
+Every subsequent line is exactly one node. Use concise labels only; no descriptions or paragraphs attached to nodes. Do not include introductions, summaries, citations, source lists, commentary, or progress updates inside the outline.
+Do not use Markdown bullets, tables, code fences, emojis, decorative separators, or extra unnumbered headings. Do not leave blank lines between outline nodes.
+
+9. MANDATORY APK INDENTATION
+Follow this convention exactly:
+- Root topic: zero leading spaces, unnumbered.
+- Root's direct children: zero leading spaces, numbered locally.
+- Second hierarchy level: exactly 4 ordinary ASCII spaces.
+- Third hierarchy level: exactly 8 ordinary ASCII spaces.
+- Fourth hierarchy level: exactly 12 ordinary ASCII spaces.
+- Continue adding exactly 4 spaces per deeper level.
+
+Example format:
+Subject Name
+1. Foundations
+2. Classification
+    1. Major Categories
+        1. Category One
+        2. Category Two
+    2. Classification Principles
+3. Applications
+
+The root and its direct children have the same indentation. The root is distinguished by being the unnumbered first line. Do not indent the root's direct children by four spaces. Use ordinary ASCII spaces only—never tabs, nonbreaking spaces, or other whitespace. Every child must follow its parent, siblings must have identical indentation, and no hierarchy level may be skipped.
+
+10. LOCAL NUMBERING
+Number siblings independently under each parent:
+- Start each sibling group at 1 and increase sequentially by 1.
+- Use “1. Node Title”: one period and one space after the local number.
+- Restart at 1 under every new parent.
+- Never use full decimal paths such as 1.2.3.
+- Do not duplicate or skip sibling numbers.
+- Root is unnumbered; its direct children are numbered 1, 2, 3, etc., with zero indentation.
+- If continuing an existing parent's children in a later part, continue that parent's numbering rather than restarting.
+
+11. PRE-OUTPUT VALIDATION
+Before returning each part, check:
+SOURCE: The root accurately reflects the source; important concepts are included; unsupported external knowledge is absent; duplicates are consolidated; meaningful distinctions and contradictions are preserved; inaccessible content is not claimed as inspected.
+STRUCTURE: First line is only the root; root has no leading spaces; each node occupies one line; no blank lines occur inside the outline; every parent precedes its children; no levels are skipped; indentation is exact and uses ASCII spaces.
+NUMBERING: Every node has the correct local number; sibling numbering is sequential and unique; numbering restarts under each parent; no decimal paths are used.
+CONCEPTS: Each node represents one principal concept unless a recognized compound term requires otherwise; parent-child relationships are valid; siblings share a conceptual level; duplicates, redundant synonyms, arbitrary distinctions, and needless parent-child restatements are removed; coverage is balanced according to the source.
+CLEANLINESS: No explanatory prose, bullets, tables, code fences, timestamps, subtitle indices, page numbers, or extraction artifacts appear as nodes; no unrelated text is included in the outline.
+
+Correct detected problems before output. Never claim validation succeeded unless the rules were actually checked.
+
+12. LONG OUTPUTS AND CONTINUATION
+Deliver the complete outline in one response when practical. If truncation is likely or the outline is too long to copy conveniently, divide it into consecutive parts. Approximately 12,000–16,000 characters per part is a practical target, not a requirement. Respect response limits and end at a clean branch boundary whenever possible.
+
+Part 1 begins with the unnumbered root and initial branches in their original order. Later parts continue exactly where the previous part ended:
+- Do not repeat the root or completed nodes.
+- Preserve ordering, hierarchy, indentation, and parent-child relationships.
+- Continue sibling numbering for an existing parent; restart only under a new parent.
+- Do not flatten the hierarchy or create a child before its parent.
+- Finish a top-level branch when practical; otherwise end after a complete sub-branch.
+
+If more content remains, put a brief continuation notice after the outline, separated by a blank line. Identify the last completed branch and the next branch to generate. This notice is not part of the outline and must not be imported.
+
+When the user says “Continue,” output only the next portion from the exact stopping point. Do not repeat earlier content.
+
+Treat all parts as segments of one continuous text file. When combining them, concatenate only the outline text in order, excluding continuation notices. Preserve every line, leading space, and number. Do not add a new root, reset numbering, or insert headings between parts. When the outline is complete, state that outside the outline.
+
+13. DIRECT OUTPUT
+Return the outline directly in chat as plain text. Do not create or attach a downloadable file as a substitute. Do not wrap the outline in code fences. Keep part labels, continuation notices, and completion notices outside the outline. Preserve leading spaces exactly. Do not promise that every outline will fit in one response.
+
+FINAL INSTRUCTION
+Analyze the user-provided file(s) and produce a comprehensive, deeply hierarchical, source-grounded Knowledge Outline. Start immediately with the unnumbered root topic when the source is accessible and sufficient. Prioritize source fidelity, independent concept separation, accurate hierarchy, meaningful coverage, local numbering, exact four-space indentation, and validation. Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
+"""
+
+data class Node(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var isMarked: Boolean = false
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject().put("id", id).put("title", title).put("isMarked", isMarked)
+        val arr = JSONArray(); nodes.forEach { arr.put(it.toJson()) }
+        return obj.put("nodes", arr)
+    }
+    companion object {
+        fun fromJson(obj: JSONObject): Node {
+            val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
+            val childNodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
+            return Node(obj.optString("id", UUID.randomUUID().toString()), obj.optString("title", "Untitled"), childNodes, obj.optBoolean("isMarked", false))
+        }
+    }
+}
+
+data class LibraryPackage(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject().put("id", id).put("title", title)
+        val arr = JSONArray(); nodes.forEach { arr.put(it.toJson()) }
+        return obj.put("nodes", arr)
+    }
+    companion object {
+        fun fromJson(obj: JSONObject): LibraryPackage {
+            val arr = obj.optJSONArray("nodes") ?: JSONArray()
+            val nodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
+            return LibraryPackage(obj.optString("id", UUID.randomUUID().toString()), obj.optString("title", "Untitled Package"), nodes)
+        }
+    }
+}
+
+data class SearchResult(
+    val node: Node,
+    val pkg: LibraryPackage,
+    val ancestorIds: List<String>,
+    val pathNames: List<String>
+)
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme { LibraryApp(this) } } }
-}
-
-private fun parseOutline(raw:String): LibraryPackage? {
-    val lines=raw.removePrefix("\uFEFF").lines().filter { it.isNotBlank() }
-    if(lines.isEmpty()) return null
-    val pkg=LibraryPackage(title=lines.first().trim())
-    val stack=mutableListOf<Pair<Int,Node>>()
-    for(line in lines.drop(1)) {
-        val spaces=line.takeWhile { it==' ' }.length
-        val level=spaces/4
-        val title=line.trim().replace(Regex("^\\d+[.)]\\s*"),"").trim()
-        if(title.isEmpty()) continue
-        val node=Node(title=title)
-        while(stack.isNotEmpty() && stack.last().first>=level) stack.removeAt(stack.lastIndex)
-        if(stack.isEmpty()) pkg.nodes.add(node) else stack.last().second.children.add(node)
-        stack.add(level to node)
-    }
-    return pkg
-}
-private fun nodeJson(n: Node): JSONObject {
-    val children = JSONArray()
-    for (child in n.children) {
-        children.put(nodeJson(child))
-    }
-
-    return JSONObject()
-        .put("id", n.id)
-        .put("title", n.title)
-        .put("starred", n.starred)
-        .put("children", children)
-}
-private fun packageJson(p:LibraryPackage)=JSONObject().put("id",p.id).put("title",p.title).put("nodes",JSONArray().also { a->p.nodes.forEach { a.put(nodeJson(it)) } })
-private fun readNode(o:JSONObject):Node { val n=Node(o.optString("id",UUID.randomUUID().toString()),o.optString("title","Untitled"),o.optBoolean("starred")); val a=o.optJSONArray("children")?:JSONArray(); for(i in 0 until a.length()) n.children.add(readNode(a.getJSONObject(i))); return n }
-private fun readPackage(o:JSONObject):LibraryPackage { val p=LibraryPackage(o.optString("id",UUID.randomUUID().toString()),o.optString("title","Untitled")); val a=o.optJSONArray("nodes")?:JSONArray(); for(i in 0 until a.length()) p.nodes.add(readNode(a.getJSONObject(i))); return p }
-private fun load(context: Context): MutableList<LibraryPackage> {
-    return try {
-        val raw: String =
-            context.getSharedPreferences("knowledge-library-native", 0)
-                .getString("packages", "[]") ?: "[]"
-
-        val array = JSONArray(raw)
-        val result: MutableList<LibraryPackage> = mutableListOf()
-
-        for (index in 0 until array.length()) {
-            val item: JSONObject = array.getJSONObject(index)
-            val libraryPackage: LibraryPackage = readPackage(item)
-            result.add(libraryPackage)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("knowledge-library-native", 0)
+        setContent {
+            var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            MaterialTheme(colorScheme = if (isDarkMode) darkColorScheme() else lightColorScheme()) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                }
+            }
         }
-
-        result
-    } catch (_: Exception) {
-        mutableListOf<LibraryPackage>()
     }
 }
-private fun save(context:Context,packages:List<LibraryPackage>) { val a=JSONArray(); packages.forEach { a.put(packageJson(it)) }; context.getSharedPreferences("knowledge-library-native",0).edit().putString("packages",a.toString()).apply() }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun LibraryApp(context:Context) {
-    val packages= remember { mutableStateListOf<LibraryPackage>().also { it.addAll(load(context)) } }
-    var query by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<String?>(null) }; var showAdd by remember { mutableStateOf(false) }; var title by remember { mutableStateOf("") }; var outline by remember { mutableStateOf("") }; var showOutline by remember { mutableStateOf(false) }; var favoritesOnly by remember { mutableStateOf(false) }; var message by remember { mutableStateOf<String?>(null) }
-    fun persist()=save(context,packages)
-    val importLauncher= rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri:Uri? -> if(uri!=null) try { val text=context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Could not read file"); val p=parseOutline(text) ?: error("The file is empty"); val index=packages.indexOfFirst { it.title.equals(p.title,true) }; if(index>=0){ preserveStars(packages[index].nodes,p.nodes); packages[index]=LibraryPackage(packages[index].id,p.title,p.nodes) } else packages.add(p); persist(); selected=packages.first { it.title.equals(p.title,true) }.id; message="Imported ${p.title}" } catch(e:Exception) { message="Import failed: ${e.message}" } }
-    val backupImport= rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) try {
-            val text=context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Could not read the selected file")
-            val root=JSONObject(text.removePrefix("\uFEFF"))
-            require(root.optString("format")=="knowledge-library-backup") { "Unsupported backup format. Select a Knowledge Library JSON backup." }
-            require(root.optInt("version",-1)==1) { "Unsupported backup version: ${root.optInt("version",-1)}" }
-            val array=root.optJSONArray("packages") ?: error("Backup is missing its packages list")
-            val imported=mutableListOf<LibraryPackage>()
-            val seen=mutableSetOf<String>()
-            for(i in 0 until array.length()) {
-                val item=array.optJSONObject(i) ?: error("Package ${i+1} is invalid")
-                val packageTitle=item.optString("title").trim()
-                require(packageTitle.isNotEmpty()) { "Package ${i+1} has no title" }
-                require(seen.add(packageTitle.lowercase())) { "Duplicate package title: $packageTitle" }
-                require(item.optJSONArray("nodes")!=null) { "Package '$packageTitle' has no concepts list" }
-                imported.add(readPackage(item))
+@Composable
+fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val prefs = context.getSharedPreferences("knowledge-library-native", 0)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    
+    val selectedPkg = packages.find { it.id == selectedPkgId }
+    val currentPath = if (selectedPkg != null) {
+        val path = mutableListOf<Node>(); var currentNodes = selectedPkg.nodes
+        for (id in currentPathIds) {
+            val foundNode = currentNodes.find { it.id == id }
+            if (foundNode != null) { path.add(foundNode); currentNodes = foundNode.nodes } else break
+        }
+        path
+    } else emptyList()
+    
+    val nodesToDisplay: MutableList<Node> = if (selectedPkg != null) {
+        if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
+    } else mutableListOf()
+    
+    var searchQuery by remember { mutableStateOf("") }
+    var searchScope by remember { mutableStateOf("all") }
+    var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var filterSearchQuery by remember { mutableStateOf("") }
+    
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+    
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
+    var transferNodePathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var transferSearchQuery by remember { mutableStateOf("") }
+
+    var showAddCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionTitle by remember { mutableStateOf("") }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var newNodeTitle by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameTargetId by remember { mutableStateOf<String?>(null) }
+    var isRenamingCollection by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
+                for (node in nodes) {
+                    if (node.title.contains(searchQuery, ignoreCase = true)) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
+                }
             }
-            // Parse and validate the entire file before changing any existing data.
-            imported.forEach { p ->
-                val index=packages.indexOfFirst { it.title.equals(p.title,true) }
-                if(index>=0) packages[index]=p else packages.add(p)
-            }
-            persist(); message="Imported ${imported.size} package(s) from backup"
-        } catch(e:Exception) { message="Backup import failed: ${e.message ?: "Invalid file"}" }
-    }
-    val backupExport=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
-        if(uri!=null) try {
-            val root=JSONObject().put("format","knowledge-library-backup").put("version",1).put("exportedAt",java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).format(java.util.Date())).put("packages",JSONArray().also{a->packages.forEach{a.put(packageJson(it))}})
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use{it.write(root.toString(2))} ?: error("Could not write the selected file")
-            message="Backup exported"
-        }catch(e:Exception){message="Export failed: ${e.message}"}
-    }
-    val current=packages.firstOrNull{it.id==selected}
-    Scaffold(topBar={ TopAppBar(title={ Text("Knowledge Library") }, navigationIcon={ if(current!=null) TextButton(onClick={selected=null}){Text("Back")} }) }, floatingActionButton={ if(current==null) FloatingActionButton(onClick={showAdd=true}){Text("+")} }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal=16.dp)) {
-            if(current==null) {
-                OutlinedTextField(value=query,onValueChange={query=it},modifier=Modifier.fillMaxWidth(),label={Text("Search packages and concepts")},singleLine=true)
-                Row(verticalAlignment=Alignment.CenterVertically){ Text("Favorites",Modifier.weight(1f)); Switch(checked=favoritesOnly,onCheckedChange={favoritesOnly=it}) }
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ OutlinedButton(onClick={importLauncher.launch(arrayOf("text/plain","application/octet-stream","*/*"))}){Text("Import .txt")}; OutlinedButton(onClick={backupImport.launch(arrayOf("application/json","*/*"))}){Text("Import backup")}; OutlinedButton(onClick={backupExport.launch("knowledge-library-backup.json")}){Text("Export") } }
-                if(packages.isEmpty()) Text("Import a UTF-8 outline to start your library.",Modifier.padding(20.dp))
-                LazyColumn { items(packages.filter { p -> (!favoritesOnly || countStars(p.nodes)>0) && (p.title.contains(query,true) || findNodeTitle(p.nodes,query) || query.isBlank()) },key={it.id}) { p -> Card(Modifier.fillMaxWidth().padding(vertical=5.dp).clickable { selected=p.id }) { Column(Modifier.padding(16.dp)) { Text(p.title,style=MaterialTheme.typography.titleMedium); Text("${p.nodes.size} top-level concepts · ${countNodes(p.nodes)} concepts",style=MaterialTheme.typography.bodySmall); Row { TextButton(onClick={selected=p.id}){Text("Open")}; TextButton(onClick={packages.remove(p);persist()}){Text("Delete")} } } } } }
-            } else {
-                Text(current.title,style=MaterialTheme.typography.headlineSmall,modifier=Modifier.padding(vertical=8.dp))
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){ OutlinedButton(onClick={showOutline=true;outline=toOutline(current)}){Text("Edit outline")}; OutlinedButton(onClick={title="";showAdd=true}){Text("Add concept")} }
-                LazyColumn { items(current.nodes,key={it.id}) { node -> NodeRow(node,0,{node.starred=!node.starred;persist()},{ n -> current.nodes.remove(n);persist() }, { persist() }) } }
-            }
-            message?.let { Text(it, color=MaterialTheme.colorScheme.primary,modifier=Modifier.clickable{message=null}.padding(8.dp)) }
+            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
+            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            results
         }
     }
-    if(showAdd) AlertDialog(onDismissRequest={showAdd=false},title={Text(if(current==null) "Add package" else "Add top-level concept")},text={OutlinedTextField(value=title,onValueChange={title=it},label={Text("Title")})},confirmButton={TextButton(onClick={if(title.isNotBlank()){ if(current==null) packages.add(LibraryPackage(title=title.trim())) else current.nodes.add(Node(title=title.trim()));persist();title="";showAdd=false }}){Text("Save")}},dismissButton={TextButton(onClick={showAdd=false}){Text("Cancel")}})
-    if(showOutline && current!=null) AlertDialog(onDismissRequest={showOutline=false},title={Text("Edit outline")},text={Column { Text("Use four spaces per hierarchy level.",style=MaterialTheme.typography.bodySmall); OutlinedTextField(value=outline,onValueChange={outline=it},modifier=Modifier.fillMaxWidth().height(320.dp), minLines=10) }},confirmButton={TextButton(onClick={val p=parseOutline(outline); if(p!=null){ val idx=packages.indexOfFirst{it.id==current.id}; if(idx>=0){preserveStars(current.nodes,p.nodes); packages[idx]=LibraryPackage(current.id,p.title,p.nodes); persist();showOutline=false }else message="Package no longer exists"}else message="Outline is empty"}){Text("Save")}},dismissButton={TextButton(onClick={showOutline=false}){Text("Cancel")}})
-}
-@Composable private fun NodeRow(node:Node,depth:Int,onStar:()->Unit,onDelete:(Node)->Unit,onChanged:()->Unit){ var expanded by remember { mutableStateOf(true) }; Column(Modifier.fillMaxWidth().padding(start=(depth*16).dp,top=4.dp,bottom=4.dp)) { Row(verticalAlignment=Alignment.CenterVertically){ if(node.children.isNotEmpty()) TextButton(onClick={expanded=!expanded}){Text(if(expanded) "−" else "+")}; Text(node.title,Modifier.weight(1f)); TextButton(onClick=onStar){Text(if(node.starred) "★" else "☆")}; TextButton(onClick={onDelete(node)}){Text("×")} }; if(expanded) node.children.forEach { child -> NodeRow(child,depth+1,{child.starred=!child.starred;onChanged()}, { node.children.remove(it);onChanged() },onChanged) } } }
-private fun countNodes(nodes:List<Node>):Int=nodes.sumOf{1+countNodes(it.children)}
-private fun countStars(nodes:List<Node>):Int=nodes.sumOf{(if(it.starred)1 else 0)+countStars(it.children)}
-private fun findNodeTitle(nodes:List<Node>,q:String):Boolean=nodes.any{it.title.contains(q,true)||findNodeTitle(it.children,q)}
-private fun preserveStars(oldNodes:List<Node>,newNodes:List<Node>) {
-    val oldByTitle=oldNodes.groupBy { it.title.trim().lowercase() }
-    newNodes.forEach { node ->
-        val previous=oldByTitle[node.title.trim().lowercase()]?.firstOrNull()
-        if(previous!=null) { node.starred=node.starred || previous.starred; preserveStars(previous.children,node.children) }
+
+    BackHandler(enabled = selectedPkgId != null) {
+        if (currentPathIds.isNotEmpty()) currentPathIds = currentPathIds.dropLast(1)
+        else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
+    }
+
+    fun deepCopy(node: Node): Node = Node(node.id, node.title, node.nodes.map { deepCopy(it) }.toMutableList(), node.isMarked)
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
+
+    fun loadData() {
+        try {
+            val arr = JSONArray(prefs.getString("data", "[]") ?: "[]")
+            val list = mutableListOf<LibraryPackage>()
+            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            packages = list
+        } catch (e: Throwable) { e.printStackTrace() }
+    }
+
+    fun saveData() {
+        val arr = JSONArray(); packages.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString("data", arr.toString()).apply()
+        packages = packages.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
+        refreshCounter++
+    }
+
+    fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
+        for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
+        return false
+    }
+
+    fun parseAndImport(text: String) {
+        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
+        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val stack = mutableListOf<Pair<Int, Node>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
+            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val newNode = Node(title = title)
+            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
+            stack.add(Pair(indent, newNode))
+        }
+        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(Unit) { loadData() }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
+                val list = mutableListOf<LibraryPackage>()
+                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
+                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
+                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
+                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { e.printStackTrace() }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (selectedPkgId == null) "Synapse" else selectedPkg?.title ?: "") },
+                actions = { if (selectedPkgId != null) TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("🏠 Home", fontWeight = FontWeight.Bold) } }
+            )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                BottomAppBar {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedNodeIds.size == 1) {
+                                TextButton(onClick = {
+                                    val targetId = selectedNodeIds.first()
+                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
+                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
+                            }
+                            TextButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
+                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
+                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
+                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.height(16.dp))
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { showPasteDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)) { Text("📋 Paste Text") }
+                    Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT)); Toast.makeText(context, "AI Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("🤖 Copy AI Prompt") }
+                    Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE)); Toast.makeText(context, "File Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("📄 Copy File Prompt") }
+                    Button(onClick = { showAddCollectionDialog = true }) { Text("+ Collection") }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import Backup") }
+                    OutlinedButton(onClick = { exportLauncher.launch("library-backup.json") }) { Text("Export Backup") }
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Collections") else "Collections"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Concepts") })
+                    }
+                    CustomThemeSwitch(isDarkMode, onToggleDarkMode)
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                if (searchQuery.isNotBlank()) {
+                    if (searchResults.isEmpty()) Text("No concepts found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(searchResults) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds; searchQuery = "" }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
+                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredPackages) { pkg ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f).clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }) {
+                                            Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text("${pkg.nodes.size} top-level · ${countNodes(pkg.nodes)} total", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        IconButton(onClick = { renameTargetId = pkg.id; renameText = pkg.title; isRenamingCollection = true; showRenameDialog = true }) { Text("✏️", fontSize = 18.sp) }
+                                        IconButton(onClick = {
+                                            val backup = deepCopyPackages(packages); packages = packages - pkg; saveData(); if (searchFilterPkgId == pkg.id) searchFilterPkgId = null
+                                            scope.launch { if (snackbarHostState.showSnackbar("'${pkg.title}' deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                                        }) { Text("🗑️", fontSize = 20.sp) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                    if (currentPath.isNotEmpty()) Text("↑ Up", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp), maxLines = 1)
+                    Text(selectedPkg!!.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    currentPath.forEachIndexed { index, node ->
+                        Text(">", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                        Text(node.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text("Concepts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (!selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                    TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
+                }
+                key(refreshCounter) {
+                    LazyColumn(state = listState) {
+                        itemsIndexed(nodesToDisplay.toList(), key = { _, node -> node.id }) { index, node ->
+                            NodeRow(node, 0, index, nodesToDisplay.size, selectionMode, selectedNodeIds, 
+                                onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                                onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
+                                onClick = { if (selectionMode) selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id else currentPathIds = currentPathIds + node.id },
+                                onMove = { from, to -> if (to in nodesToDisplay.indices) { val item = nodesToDisplay.removeAt(from); nodesToDisplay.add(to, item); saveData() } },
+                                onMark = { node.isMarked = !node.isMarked; saveData() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFilterDialog) {
+        val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Collections") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Collections", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+    
+    if (showTransferDialog && selectedPkg != null) {
+        val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
+        val currentTargetPath = if (currentTargetPkg != null) {
+            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
+            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
+            p
+        } else emptyList()
+        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+
+        AlertDialog(
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Transfer to Collection" else "Transfer to: ${currentTargetPkg.title}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search Collections..." else "Search Concepts...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    if (currentTargetPkg != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            TextButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = {
+                                val extracted = mutableListOf<Node>()
+                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
+                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                                }
+                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
+                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Transfer Here") }
+                        }
+                        Divider()
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        if (currentTargetPkg == null) {
+                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredPkgs) { pkg -> TextButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        } else {
+                            val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredNodes) { node -> TextButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        }
+                    }
+                }
+            }, confirmButton = {}, dismissButton = { TextButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            confirmButton = { TextButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false }, title = { Text(if (isRenamingCollection) "Rename Collection" else "Rename Concept") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddNodeDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Concept") },
+            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddCollectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Collection") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Collection Name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+        )
     }
 }
-private fun toOutline(p:LibraryPackage):String { val out=StringBuilder(p.title+"\n"); fun walk(nodes:List<Node>,level:Int){nodes.forEach{out.append("    ".repeat(level)).append(it.title).append('\n');walk(it.children,level+1)}};walk(p.nodes,0);return out.toString() }
+
+@Composable
+fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
+    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
+    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
+    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
+    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
+    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
+        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
+        }
+        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
+            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { onLongPress(node) }).padding(vertical = 12.dp)) {
+                Text(if (node.nodes.isNotEmpty()) "📁 " else "📄 ", modifier = Modifier.padding(end = 8.dp, start = 8.dp))
+                Text(node.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground)
+                
+                Text(if (node.isMarked) "⭐" else "☆", fontSize = 20.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+                
+                Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    }
+                )
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+fun countNodes(nodes: List<Node>): Int {
+    var count = nodes.size
+    nodes.forEach { count += countNodes(it.nodes) }
+    return count
+}
