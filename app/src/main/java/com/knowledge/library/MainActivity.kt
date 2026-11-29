@@ -626,7 +626,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(if (selectedPkgId == null) "Synapse" else selectedPkg?.title ?: "") },
+                title = { Text(if (selectedPkgId == null) "Knowledge Library" else selectedPkg?.title ?: "") },
                 actions = { if (selectedPkgId != null) TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("🏠 Home", fontWeight = FontWeight.Bold) } }
             )
         },
