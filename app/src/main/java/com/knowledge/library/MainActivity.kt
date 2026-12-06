@@ -508,6 +508,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
     var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceActions by remember { mutableStateOf(false) }
     var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
     var newWorkspaceName by remember { mutableStateOf("") }
     var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
@@ -692,7 +694,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     fun renameActiveWorkspace(name: String) {
         val cleanName = name.trim()
-        val currentId = activeWorkspaceId ?: return
+        val currentId = workspaceActionTargetId ?: activeWorkspaceId ?: return
         if (cleanName.isEmpty()) return
         if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
             Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
@@ -702,20 +704,25 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             .sortedBy { it.name.lowercase() }
         persistWorkspaces()
         showRenameWorkspaceDialog = false
+        workspaceActionTargetId = null
     }
 
     fun deleteActiveWorkspace() {
-        val current = workspaces.firstOrNull { it.id == activeWorkspaceId } ?: return
+        val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        val current = workspaces.firstOrNull { it.id == targetId } ?: return
         if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
         prefs.edit().remove("workspace_data_" + current.id).apply()
         workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
-        val next = workspaces.first()
-        activeWorkspaceId = next.id
+        if (activeWorkspaceId == current.id) {
+            val next = workspaces.first()
+            activeWorkspaceId = next.id
+            loadData(next.id)
+            clearWorkspaceNavigation()
+        }
         persistWorkspaces()
-        loadData(next.id)
-        clearWorkspaceNavigation()
         deleteWorkspaceConfirmation = ""
         showDeleteWorkspaceDialog = false
+        workspaceActionTargetId = null
     }
 
     fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
@@ -777,21 +784,34 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                         DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
                             workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
-                                DropdownMenuItem(
-                                    text = { Text(workspace.name, fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal) },
-                                    onClick = { showWorkspaceMenu = false; switchWorkspace(workspace.id) }
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                switchWorkspace(workspace.id)
+                                            },
+                                            onLongClick = {
+                                                if (isEditMode) {
+                                                    showWorkspaceMenu = false
+                                                    workspaceActionTargetId = workspace.id
+                                                    showWorkspaceActions = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        workspace.name,
+                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
                             }
                             if (isEditMode) {
                                 Divider()
                                 DropdownMenuItem(text = { Text("New workspace") }, onClick = {
                                     showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
-                                })
-                                DropdownMenuItem(text = { Text("Rename workspace") }, onClick = {
-                                    showWorkspaceMenu = false; renameWorkspaceName = activeWorkspace?.name ?: ""; showRenameWorkspaceDialog = true
-                                })
-                                DropdownMenuItem(text = { Text("Delete workspace", color = MaterialTheme.colorScheme.error) }, enabled = workspaces.size > 1, onClick = {
-                                    showWorkspaceMenu = false; deleteWorkspaceConfirmation = ""; showDeleteWorkspaceDialog = true
                                 })
                             }
                         }
@@ -952,6 +972,36 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
+    if (showWorkspaceActions) {
+        val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
+        AlertDialog(
+            onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
+            title = { Text(targetWorkspace?.name ?: "Workspace") },
+            text = { Text("What would you like to do with this workspace?") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        renameWorkspaceName = targetWorkspace?.name ?: ""
+                        showWorkspaceActions = false
+                        showRenameWorkspaceDialog = true
+                    }) { Text("Rename") }
+                    TextButton(
+                        enabled = workspaces.size > 1,
+                        onClick = {
+                            deleteWorkspaceConfirmation = ""
+                            showWorkspaceActions = false
+                            showDeleteWorkspaceDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Delete") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showRenameWorkspaceDialog) {
         AlertDialog(
             onDismissRequest = { showRenameWorkspaceDialog = false },
@@ -973,13 +1023,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Column {
                     Text("This permanently deletes the workspace and all of its collections and items. This cannot be undone.")
                     Spacer(Modifier.height(12.dp))
-                    Text("Type the exact workspace name to confirm: " + (workspaceToDelete?.name ?: ""))
+                    Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
                     OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = workspaceToDelete != null && workspaces.size > 1 && deleteWorkspaceConfirmation == workspaceToDelete.name,
+                    enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
                     onClick = { deleteActiveWorkspace() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete permanently") }
