@@ -460,6 +460,19 @@ data class LibraryPackage(
     }
 }
 
+data class Workspace(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+    companion object {
+        fun fromJson(obj: JSONObject) = Workspace(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Workspace")
+        )
+    }
+}
+
 data class SearchResult(
     val node: Node,
     val pkg: LibraryPackage,
@@ -491,6 +504,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+
+    var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
+    var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var newWorkspaceName by remember { mutableStateOf("") }
+    var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
+    var renameWorkspaceName by remember { mutableStateOf("") }
+    var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
+    var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
+    var isEditMode by remember { mutableStateOf(false) }
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var selectedPkgId by remember { mutableStateOf<String?>(null) }
@@ -561,20 +585,137 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     fun deepCopy(node: Node): Node = Node(node.id, node.title, node.nodes.map { deepCopy(it) }.toMutableList(), node.isMarked)
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
 
-    fun loadData() {
+    fun persistWorkspaces() {
+        val arr = JSONArray()
+        workspaces.forEach { arr.put(it.toJson()) }
+        prefs.edit()
+            .putString("workspaces", arr.toString())
+            .putString("active_workspace_id", activeWorkspaceId)
+            .apply()
+    }
+
+    fun loadData(workspaceId: String) {
         try {
-            val arr = JSONArray(prefs.getString("data", "[]") ?: "[]")
+            val key = "workspace_data_" + workspaceId
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
             val list = mutableListOf<LibraryPackage>()
             for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
             packages = list
-        } catch (e: Throwable) { e.printStackTrace() }
+            refreshCounter++
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            packages = emptyList()
+        }
     }
 
     fun saveData() {
-        val arr = JSONArray(); packages.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString("data", arr.toString()).apply()
-        packages = packages.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
+        val arr = JSONArray()
+        packages.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
+        }
+        packages = packages.map { pkg ->
+            LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList())
+        }
         refreshCounter++
+    }
+
+    fun clearWorkspaceNavigation() {
+        selectedPkgId = null
+        currentPathIds = emptyList()
+        searchQuery = ""
+        searchFilterPkgId = null
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == activeWorkspaceId) return
+        activeWorkspaceId = workspaceId
+        persistWorkspaces()
+        loadData(workspaceId)
+        clearWorkspaceNavigation()
+    }
+
+    fun initializeWorkspaces() {
+        try {
+            val stored = prefs.getString("workspaces", null)
+            val loaded = mutableListOf<Workspace>()
+            if (!stored.isNullOrBlank()) {
+                val arr = JSONArray(stored)
+                for (i in 0 until arr.length()) loaded.add(Workspace.fromJson(arr.getJSONObject(i)))
+            }
+            if (loaded.isEmpty()) {
+                // Preserve the previous single-library installation during migration.
+                val initial = Workspace(name = "My Universe")
+                workspaces = listOf(initial)
+                activeWorkspaceId = initial.id
+                val legacyData = prefs.getString("data", "[]") ?: "[]"
+                prefs.edit().putString("workspace_data_" + initial.id, legacyData).apply()
+                persistWorkspaces()
+                loadData(initial.id)
+            } else {
+                workspaces = loaded
+                val savedId = prefs.getString("active_workspace_id", null)
+                val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
+                activeWorkspaceId = selected.id
+                persistWorkspaces()
+                loadData(selected.id)
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val initial = Workspace(name = "My Universe")
+            workspaces = listOf(initial)
+            activeWorkspaceId = initial.id
+            persistWorkspaces()
+            loadData(initial.id)
+        }
+    }
+
+    fun createWorkspace(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val created = Workspace(name = cleanName)
+        workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
+        activeWorkspaceId = created.id
+        prefs.edit().putString("workspace_data_" + created.id, "[]").apply()
+        persistWorkspaces()
+        loadData(created.id)
+        clearWorkspaceNavigation()
+        newWorkspaceName = ""
+        showCreateWorkspaceDialog = false
+    }
+
+    fun renameActiveWorkspace(name: String) {
+        val cleanName = name.trim()
+        val currentId = activeWorkspaceId ?: return
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        workspaces = workspaces.map { if (it.id == currentId) it.copy(name = cleanName) else it }
+            .sortedBy { it.name.lowercase() }
+        persistWorkspaces()
+        showRenameWorkspaceDialog = false
+    }
+
+    fun deleteActiveWorkspace() {
+        val current = workspaces.firstOrNull { it.id == activeWorkspaceId } ?: return
+        if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
+        prefs.edit().remove("workspace_data_" + current.id).apply()
+        workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
+        val next = workspaces.first()
+        activeWorkspaceId = next.id
+        persistWorkspaces()
+        loadData(next.id)
+        clearWorkspaceNavigation()
+        deleteWorkspaceConfirmation = ""
+        showDeleteWorkspaceDialog = false
     }
 
     fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
@@ -597,7 +738,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
     }
 
-    LaunchedEffect(Unit) { loadData() }
+    LaunchedEffect(Unit) { initializeWorkspaces() }
+
+    val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
@@ -626,8 +769,43 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(if (selectedPkgId == null) "Knowledge Library" else selectedPkg?.title ?: "") },
-                actions = { if (selectedPkgId != null) TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("🏠 Home", fontWeight = FontWeight.Bold) } }
+                title = {
+                    Box {
+                        TextButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
+                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
+                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                DropdownMenuItem(
+                                    text = { Text(workspace.name, fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal) },
+                                    onClick = { showWorkspaceMenu = false; switchWorkspace(workspace.id) }
+                                )
+                            }
+                            if (isEditMode) {
+                                Divider()
+                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
+                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Rename workspace") }, onClick = {
+                                    showWorkspaceMenu = false; renameWorkspaceName = activeWorkspace?.name ?: ""; showRenameWorkspaceDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Delete workspace", color = MaterialTheme.colorScheme.error) }, enabled = workspaces.size > 1, onClick = {
+                                    showWorkspaceMenu = false; deleteWorkspaceConfirmation = ""; showDeleteWorkspaceDialog = true
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        isEditMode = !isEditMode
+                        if (!isEditMode) { selectionMode = false; selectedNodeIds = emptySet() }
+                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                    if (selectedPkgId != null) {
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    }
+                }
             )
         },
         bottomBar = {
@@ -670,11 +848,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             if (selectedPkgId == null || selectedPkg == null) {
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showPasteDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)) { Text("📋 Paste Text") }
-                    Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT)); Toast.makeText(context, "AI Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("🤖 Copy AI Prompt") }
-                    Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE)); Toast.makeText(context, "File Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("📄 Copy File Prompt") }
-                    Button(onClick = { showAddCollectionDialog = true }) { Text("+ Collection") }
-                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import Backup") }
+                    if (isEditMode) {
+                        Button(onClick = { showPasteDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)) { Text("Paste Text") }
+                        Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT)); Toast.makeText(context, "AI Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy AI Prompt") }
+                        Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE)); Toast.makeText(context, "File Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy File Prompt") }
+                        Button(onClick = { showAddCollectionDialog = true }) { Text("+ Collection") }
+                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import Backup") }
+                    }
                     OutlinedButton(onClick = { exportLauncher.launch("library-backup.json") }) { Text("Export Backup") }
                 }
                 
@@ -717,8 +897,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                             Text("${pkg.nodes.size} top-level · ${countNodes(pkg.nodes)} total", style = MaterialTheme.typography.bodySmall)
                                         }
-                                        IconButton(onClick = { renameTargetId = pkg.id; renameText = pkg.title; isRenamingCollection = true; showRenameDialog = true }) { Text("✏️", fontSize = 18.sp) }
-                                        IconButton(onClick = {
+                                        IconButton(enabled = isEditMode, onClick = { renameTargetId = pkg.id; renameText = pkg.title; isRenamingCollection = true; showRenameDialog = true }) { Text("✏️", fontSize = 18.sp) }
+                                        IconButton(enabled = isEditMode, onClick = {
                                             val backup = deepCopyPackages(packages); packages = packages - pkg; saveData(); if (searchFilterPkgId == pkg.id) searchFilterPkgId = null
                                             scope.launch { if (snackbarHostState.showSnackbar("'${pkg.title}' deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
                                         }) { Text("🗑️", fontSize = 20.sp) }
@@ -740,13 +920,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text("Concepts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (!selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
-                    TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
+                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                    if (isEditMode) TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
                 }
                 key(refreshCounter) {
                     LazyColumn(state = listState) {
                         itemsIndexed(nodesToDisplay.toList(), key = { _, node -> node.id }) { index, node ->
-                            NodeRow(node, 0, index, nodesToDisplay.size, selectionMode, selectedNodeIds, 
+                            NodeRow(node, 0, index, nodesToDisplay.size, isEditMode, selectionMode, selectedNodeIds, 
                                 onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
                                 onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
                                 onClick = { if (selectionMode) selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id else currentPathIds = currentPathIds + node.id },
@@ -758,6 +938,54 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             }
         }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspaceDialog = false },
+            title = { Text("New workspace") },
+            text = {
+                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameWorkspaceDialog = false },
+            title = { Text("Rename workspace") },
+            text = {
+                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteWorkspaceDialog) {
+        val workspaceToDelete = activeWorkspace
+        AlertDialog(
+            onDismissRequest = { showDeleteWorkspaceDialog = false },
+            title = { Text("Delete workspace permanently?") },
+            text = {
+                Column {
+                    Text("This permanently deletes the workspace and all of its collections and items. This cannot be undone.")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type the exact workspace name to confirm: " + (workspaceToDelete?.name ?: ""))
+                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = workspaceToDelete != null && workspaces.size > 1 && deleteWorkspaceConfirmation == workspaceToDelete.name,
+                    onClick = { deleteActiveWorkspace() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showFilterDialog) {
@@ -885,7 +1113,7 @@ fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NodeRow(
-    node: Node, depth: Int, index: Int, totalItems: Int, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
     onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
 ) {
     var offsetY by remember { mutableStateOf(0f) }
@@ -895,19 +1123,24 @@ fun NodeRow(
 
     Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
         Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { onLongPress(node) }).padding(vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) }).padding(vertical = 12.dp)) {
                 Text(if (node.nodes.isNotEmpty()) "📁 " else "📄 ", modifier = Modifier.padding(end = 8.dp, start = 8.dp))
                 Text(node.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground)
                 
-                Text(if (node.isMarked) "⭐" else "☆", fontSize = 20.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
-                
-                Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                Text(
+                    if (node.isMarked) "⭐" else "☆",
+                    fontSize = 20.sp,
+                    color = if (isEditMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.clickable(enabled = isEditMode) { onMark(node) }.padding(horizontal = 8.dp)
+                )
+                if (isEditMode) {
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
                         detectDragGestures(
                             onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
                             onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
                         )
-                    }
-                )
+                    })
+                }
             }
         }
         Divider(color = MaterialTheme.colorScheme.surfaceVariant)
