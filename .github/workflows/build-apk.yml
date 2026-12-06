@@ -3,6 +3,8 @@ name: Build Knowledge Library APK
 on:
   workflow_dispatch:
   push:
+    branches: [main, 'build/**']
+  pull_request:
     branches: [main]
 
 permissions:
