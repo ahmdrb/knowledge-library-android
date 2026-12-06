@@ -423,19 +423,45 @@ data class Node(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
     var nodes: MutableList<Node> = mutableListOf(),
-    var isMarked: Boolean = false
+    var isMarked: Boolean = false,
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf()
 ) {
     fun toJson(): JSONObject {
-        val obj = JSONObject().put("id", id).put("title", title).put("isMarked", isMarked)
-        val arr = JSONArray(); nodes.forEach { arr.put(it.toJson()) }
-        return obj.put("nodes", arr)
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("isMarked", isMarked)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        return obj.put("nodes", arr).put("customFields", fields)
     }
     companion object {
         fun fromJson(obj: JSONObject): Node {
             val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
             val childNodes = mutableListOf<Node>()
             for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
-            return Node(obj.optString("id", UUID.randomUUID().toString()), obj.optString("title", "Untitled"), childNodes, obj.optBoolean("isMarked", false))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            return Node(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled"),
+                nodes = childNodes,
+                isMarked = obj.optBoolean("isMarked", false),
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields
+            )
         }
     }
 }
@@ -555,6 +581,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var newCollectionTitle by remember { mutableStateOf("") }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
+    var showItemEditor by remember { mutableStateOf(false) }
+    var editingItemId by remember { mutableStateOf<String?>(null) }
+    var itemTitleDraft by remember { mutableStateOf("") }
+    var itemSubtitleDraft by remember { mutableStateOf("") }
+    var itemContentDraft by remember { mutableStateOf("") }
+    var itemCustomFieldsDraft by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var renameTargetId by remember { mutableStateOf<String?>(null) }
@@ -568,7 +600,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             val results = mutableListOf<SearchResult>()
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
-                    if (node.title.contains(searchQuery, ignoreCase = true)) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
+                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        node.content.contains(searchQuery, ignoreCase = true) ||
+                        node.customFields.any { (key, value) ->
+                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
+                        }
+                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
                     traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
                 }
             }
@@ -584,7 +622,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
     }
 
-    fun deepCopy(node: Node): Node = Node(node.id, node.title, node.nodes.map { deepCopy(it) }.toMutableList(), node.isMarked)
+    fun deepCopy(node: Node): Node = Node(
+        id = node.id,
+        title = node.title,
+        nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
+        isMarked = node.isMarked,
+        subtitle = node.subtitle,
+        content = node.content,
+        customFields = node.customFields.toMutableMap()
+    )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
 
     fun persistWorkspaces() {
@@ -728,6 +774,44 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
         for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
         return false
+    }
+
+    fun findNode(nodes: List<Node>, targetId: String): Node? {
+        for (node in nodes) {
+            if (node.id == targetId) return node
+            val found = findNode(node.nodes, targetId)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun beginItemEdit(node: Node) {
+        editingItemId = node.id
+        itemTitleDraft = node.title
+        itemSubtitleDraft = node.subtitle
+        itemContentDraft = node.content
+        itemCustomFieldsDraft = node.customFields.entries.map { it.key to it.value }
+        showItemEditor = true
+    }
+
+    fun saveItemEdit() {
+        val id = editingItemId ?: return
+        val node = packages.asSequence().mapNotNull { findNode(it.nodes, id) }.firstOrNull() ?: return
+        val cleanTitle = itemTitleDraft.trim()
+        if (cleanTitle.isEmpty()) {
+            Toast.makeText(context, "An item needs a title.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        node.title = cleanTitle
+        node.subtitle = itemSubtitleDraft.trim()
+        node.content = itemContentDraft
+        node.customFields = itemCustomFieldsDraft
+            .mapNotNull { (key, value) -> key.trim().takeIf { it.isNotEmpty() }?.let { it to value } }
+            .toMap()
+            .toMutableMap()
+        saveData()
+        showItemEditor = false
+        editingItemId = null
     }
 
     fun parseAndImport(text: String) {
@@ -897,7 +981,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     else {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(searchResults) { result ->
-                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds; searchQuery = "" }) {
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
                                     Column(modifier = Modifier.padding(16.dp)) {
                                         HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
                                         Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -938,19 +1022,88 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 Divider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Text("Concepts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
-                    if (isEditMode) TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
-                }
-                key(refreshCounter) {
+
+                if (currentPath.isEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text("Items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                        if (isEditMode) TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
+                    }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState) {
+                            itemsIndexed(nodesToDisplay.toList(), key = { _, node -> node.id }) { index, node ->
+                                NodeRow(node, 0, index, nodesToDisplay.size, isEditMode, selectionMode, selectedNodeIds,
+                                    onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                                    onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
+                                    onClick = {
+                                        if (selectionMode) {
+                                            selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                        } else {
+                                            currentPathIds = currentPathIds + node.id
+                                        }
+                                    },
+                                    onMove = { from, to -> if (to in nodesToDisplay.indices) { val moved = nodesToDisplay.removeAt(from); nodesToDisplay.add(to, moved); saveData() } },
+                                    onMark = { node.isMarked = !node.isMarked; saveData() }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val currentItem = currentPath.last()
                     LazyColumn(state = listState) {
-                        itemsIndexed(nodesToDisplay.toList(), key = { _, node -> node.id }) { index, node ->
-                            NodeRow(node, 0, index, nodesToDisplay.size, isEditMode, selectionMode, selectedNodeIds, 
+                        item {
+                            Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
+                                Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+                                    Text(currentItem.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) TextButton(onClick = { beginItemEdit(currentItem) }) { Text("Edit") }
+                                }
+                                if (currentItem.subtitle.isNotBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(currentItem.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (currentItem.content.isNotBlank()) {
+                                    Spacer(Modifier.height(20.dp))
+                                    Text(currentItem.content, style = MaterialTheme.typography.bodyLarge)
+                                }
+                                if (currentItem.customFields.isNotEmpty()) {
+                                    Spacer(Modifier.height(24.dp))
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.height(8.dp))
+                                    currentItem.customFields.forEach { (fieldName, fieldValue) ->
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                            Text(fieldName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(fieldValue, style = MaterialTheme.typography.bodyLarge)
+                                        }
+                                    }
+                                }
+                                if (currentItem.nodes.isNotEmpty() || isEditMode) {
+                                    Spacer(Modifier.height(24.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Sub-items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                        if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("+ Add") }
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+                        }
+                        itemsIndexed(currentItem.nodes.toList(), key = { _, node -> node.id }) { index, node ->
+                            NodeRow(node, 0, index, currentItem.nodes.size, isEditMode, selectionMode, selectedNodeIds,
                                 onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
                                 onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
-                                onClick = { if (selectionMode) selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id else currentPathIds = currentPathIds + node.id },
-                                onMove = { from, to -> if (to in nodesToDisplay.indices) { val item = nodesToDisplay.removeAt(from); nodesToDisplay.add(to, item); saveData() } },
+                                onClick = {
+                                    if (selectionMode) {
+                                        selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                    } else {
+                                        currentPathIds = currentPathIds + node.id
+                                    }
+                                },
+                                onMove = { from, to ->
+                                    if (to in currentItem.nodes.indices) {
+                                        val moved = currentItem.nodes.removeAt(from)
+                                        currentItem.nodes.add(to, moved)
+                                        saveData()
+                                    }
+                                },
                                 onMark = { node.isMarked = !node.isMarked; saveData() }
                             )
                         }
@@ -1110,6 +1263,73 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
+    if (showItemEditor) {
+        AlertDialog(
+            onDismissRequest = { showItemEditor = false; editingItemId = null },
+            title = { Text("Edit item") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = itemTitleDraft,
+                        onValueChange = { itemTitleDraft = it },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = itemSubtitleDraft,
+                        onValueChange = { itemSubtitleDraft = it },
+                        label = { Text("Subtitle (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 3
+                    )
+                    OutlinedTextField(
+                        value = itemContentDraft,
+                        onValueChange = { itemContentDraft = it },
+                        label = { Text("Main content (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 5,
+                        maxLines = 12
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text("Custom fields", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { itemCustomFieldsDraft = itemCustomFieldsDraft + ("" to "") }) { Text("+ Add field") }
+                    }
+                    itemCustomFieldsDraft.forEachIndexed { index, field ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = field.first,
+                                onValueChange = { value ->
+                                    itemCustomFieldsDraft = itemCustomFieldsDraft.toMutableList().also { it[index] = value to it[index].second }
+                                },
+                                label = { Text("Field name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = field.second,
+                                    onValueChange = { value ->
+                                        itemCustomFieldsDraft = itemCustomFieldsDraft.toMutableList().also { it[index] = it[index].first to value }
+                                    },
+                                    label = { Text("Value") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { itemCustomFieldsDraft = itemCustomFieldsDraft.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { saveItemEdit() }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showItemEditor = false; editingItemId = null }) { Text("Cancel") } }
+        )
+    }
+
     if (showAddNodeDialog) {
         AlertDialog(
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Concept") },
@@ -1174,16 +1394,10 @@ fun NodeRow(
     Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
         Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) }).padding(vertical = 12.dp)) {
-                Text(if (node.nodes.isNotEmpty()) "📁 " else "📄 ", modifier = Modifier.padding(end = 8.dp, start = 8.dp))
-                Text(node.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground)
-                
-                Text(
-                    if (node.isMarked) "⭐" else "☆",
-                    fontSize = 20.sp,
-                    color = if (isEditMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.clickable(enabled = isEditMode) { onMark(node) }.padding(horizontal = 8.dp)
-                )
+                Text(node.title, modifier = Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground)
                 if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
                     Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
                         detectDragGestures(
                             onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
