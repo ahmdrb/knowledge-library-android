@@ -1,4 +1,5 @@
 name: Build Knowledge Library APK
+# Build checks are enabled for the main branch and pull requests.
 
 on:
   workflow_dispatch:
