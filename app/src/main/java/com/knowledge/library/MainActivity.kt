@@ -630,6 +630,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     var showAddCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionTitle by remember { mutableStateOf("") }
+    var showHomeActionsMenu by remember { mutableStateOf(false) }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -976,15 +977,47 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         Column(modifier = Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
             if (selectedPkgId == null || selectedPkg == null) {
                 Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isEditMode) {
-                        Button(onClick = { showPasteDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)) { Text("Paste Text") }
-                        Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT)); Toast.makeText(context, "AI Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy AI Prompt") }
-                        Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE)); Toast.makeText(context, "File Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy File Prompt") }
-                        Button(onClick = { showAddCollectionDialog = true }) { Text("+ Item") }
-                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import Backup") }
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(onClick = { showAddCollectionDialog = true }) { Text("New item") }
+                        Box {
+                            IconButton(onClick = { showHomeActionsMenu = true }) {
+                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeActionsMenu,
+                                onDismissRequest = { showHomeActionsMenu = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    showPasteDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
+                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                Divider()
+                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    importLauncher.launch(arrayOf("application/json"))
+                                })
+                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    exportLauncher.launch("library-backup.json")
+                                })
+                            }
+                        }
                     }
-                    OutlinedButton(onClick = { exportLauncher.launch("library-backup.json") }) { Text("Export Backup") }
                 }
                 
                 Spacer(Modifier.height(16.dp))
