@@ -657,9 +657,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         activeWorkspaceId?.let { id ->
             prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
         }
-        packages = packages.map { pkg ->
-            LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList())
-        }
+        // Keep the same item objects alive while a TextField is being edited.
+        // Replacing each node here caused the active editor to lose its input state.
+        packages = packages.toList()
         refreshCounter++
     }
 
@@ -922,7 +922,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         Button(onClick = { showPasteDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)) { Text("Paste Text") }
                         Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT)); Toast.makeText(context, "AI Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy AI Prompt") }
                         Button(onClick = { clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE)); Toast.makeText(context, "File Prompt copied!", Toast.LENGTH_SHORT).show() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)) { Text("Copy File Prompt") }
-                        Button(onClick = { showAddCollectionDialog = true }) { Text("+ Collection") }
+                        Button(onClick = { showAddCollectionDialog = true }) { Text("+ Item") }
                         OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Text("Import Backup") }
                     }
                     OutlinedButton(onClick = { exportLauncher.launch("library-backup.json") }) { Text("Export Backup") }
@@ -935,15 +935,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
-                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Collections") else "Collections"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
-                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Concepts") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
                     }
                     CustomThemeSwitch(isDarkMode, onToggleDarkMode)
                 }
                 
                 Spacer(Modifier.height(16.dp))
                 if (searchQuery.isNotBlank()) {
-                    if (searchResults.isEmpty()) Text("No concepts found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
                     else {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(searchResults) { result ->
@@ -1220,7 +1220,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             title = { Text("Delete workspace permanently?") },
             text = {
                 Column {
-                    Text("This permanently deletes the workspace and all of its collections and items. This cannot be undone.")
+                    Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
                     Spacer(Modifier.height(12.dp))
                     Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
                     OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
@@ -1240,8 +1240,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showFilterDialog) {
         val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
         AlertDialog(
-            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Collections") },
-            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Collections", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
             confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
         )
     }
@@ -1256,10 +1256,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
 
         AlertDialog(
-            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Transfer to Collection" else "Transfer to: ${currentTargetPkg.title}") },
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
             text = {
                 Column {
-                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search Collections..." else "Search Concepts...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Spacer(Modifier.height(8.dp))
                     if (currentTargetPkg != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -1302,7 +1302,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showRenameDialog) {
         AlertDialog(
-            onDismissRequest = { showRenameDialog = false }, title = { Text(if (isRenamingCollection) "Rename Collection" else "Rename Concept") },
+            onDismissRequest = { showRenameDialog = false }, title = { Text(if (isRenamingCollection) "Rename Item" else "Rename Item") },
             text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
@@ -1311,7 +1311,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showAddNodeDialog) {
         AlertDialog(
-            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Concept") },
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
             text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
@@ -1320,8 +1320,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showAddCollectionDialog) {
         AlertDialog(
-            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Collection") },
-            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Collection Name") }, singleLine = true) },
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
         )
