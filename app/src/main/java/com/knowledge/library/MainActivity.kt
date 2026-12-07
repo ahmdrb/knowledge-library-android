@@ -582,12 +582,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var newCollectionTitle by remember { mutableStateOf("") }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
-    var showItemEditor by remember { mutableStateOf(false) }
-    var editingItemId by remember { mutableStateOf<String?>(null) }
-    var itemTitleDraft by remember { mutableStateOf("") }
-    var itemSubtitleDraft by remember { mutableStateOf("") }
-    var itemContentDraft by remember { mutableStateOf("") }
-    var itemCustomFieldsDraft by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var renameTargetId by remember { mutableStateOf<String?>(null) }
@@ -784,35 +778,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             if (found != null) return found
         }
         return null
-    }
-
-    fun beginItemEdit(node: Node) {
-        editingItemId = node.id
-        itemTitleDraft = node.title
-        itemSubtitleDraft = node.subtitle
-        itemContentDraft = node.content
-        itemCustomFieldsDraft = node.customFields.entries.map { it.key to it.value }
-        showItemEditor = true
-    }
-
-    fun saveItemEdit() {
-        val id = editingItemId ?: return
-        val node = packages.asSequence().mapNotNull { findNode(it.nodes, id) }.firstOrNull() ?: return
-        val cleanTitle = itemTitleDraft.trim()
-        if (cleanTitle.isEmpty()) {
-            Toast.makeText(context, "An item needs a title.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        node.title = cleanTitle
-        node.subtitle = itemSubtitleDraft.trim()
-        node.content = itemContentDraft
-        node.customFields = itemCustomFieldsDraft
-            .mapNotNull { (key, value) -> key.trim().takeIf { it.isNotEmpty() }?.let { it to value } }
-            .toMap()
-            .toMutableMap()
-        saveData()
-        showItemEditor = false
-        editingItemId = null
     }
 
     fun parseAndImport(text: String) {
@@ -1054,29 +1019,109 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     LazyColumn(state = listState) {
                         item {
                             Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
-                                Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-                                    Text(currentItem.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    if (isEditMode) TextButton(onClick = { beginItemEdit(currentItem) }) { Text("Edit") }
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = currentItem.title,
+                                        onValueChange = { currentItem.title = it; saveData() },
+                                        label = { Text("Title") },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    Text(currentItem.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                                 }
-                                if (currentItem.subtitle.isNotBlank()) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(currentItem.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                if (isEditMode || currentItem.subtitle.isNotBlank()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    if (isEditMode) {
+                                        OutlinedTextField(
+                                            value = currentItem.subtitle,
+                                            onValueChange = { currentItem.subtitle = it; saveData() },
+                                            label = { Text("Subtitle (optional)") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 1,
+                                            maxLines = 3
+                                        )
+                                    } else {
+                                        Text(currentItem.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                if (currentItem.content.isNotBlank()) {
+
+                                if (isEditMode || currentItem.content.isNotBlank()) {
+                                    Spacer(Modifier.height(16.dp))
+                                    if (isEditMode) {
+                                        OutlinedTextField(
+                                            value = currentItem.content,
+                                            onValueChange = { currentItem.content = it; saveData() },
+                                            label = { Text("Main content (optional)") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 5
+                                        )
+                                    } else {
+                                        Text(currentItem.content, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+
+                                if (isEditMode || currentItem.customFields.isNotEmpty()) {
                                     Spacer(Modifier.height(20.dp))
-                                    Text(currentItem.content, style = MaterialTheme.typography.bodyLarge)
-                                }
-                                if (currentItem.customFields.isNotEmpty()) {
-                                    Spacer(Modifier.height(24.dp))
-                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.height(8.dp))
-                                    currentItem.customFields.forEach { (fieldName, fieldValue) ->
-                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                            Text(fieldName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(fieldValue, style = MaterialTheme.typography.bodyLarge)
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        if (isEditMode) {
+                                            TextButton(onClick = {
+                                                var number = currentItem.customFields.size + 1
+                                                var fieldName = "Field $number"
+                                                while (currentItem.customFields.containsKey(fieldName)) {
+                                                    number++
+                                                    fieldName = "Field $number"
+                                                }
+                                                currentItem.customFields[fieldName] = ""
+                                                saveData()
+                                            }) { Text("+ Add field") }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    currentItem.customFields.toList().forEach { (fieldName, fieldValue) ->
+                                        if (isEditMode) {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                                OutlinedTextField(
+                                                    value = fieldName,
+                                                    onValueChange = { newName ->
+                                                        val updated = currentItem.customFields.toMutableMap()
+                                                        updated.remove(fieldName)
+                                                        updated[newName] = fieldValue
+                                                        currentItem.customFields = updated
+                                                        saveData()
+                                                    },
+                                                    label = { Text("Field name") },
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    OutlinedTextField(
+                                                        value = fieldValue,
+                                                        onValueChange = { newValue ->
+                                                            currentItem.customFields[fieldName] = newValue
+                                                            saveData()
+                                                        },
+                                                        label = { Text("Value") },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(onClick = {
+                                                        currentItem.customFields.remove(fieldName)
+                                                        saveData()
+                                                    }) { Text("Remove") }
+                                                }
+                                            }
+                                        } else {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                                Text(fieldName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(fieldValue, style = MaterialTheme.typography.bodyLarge)
+                                            }
                                         }
                                     }
                                 }
+
                                 if (currentItem.nodes.isNotEmpty() || isEditMode) {
                                     Spacer(Modifier.height(24.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1261,73 +1306,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showItemEditor) {
-        AlertDialog(
-            onDismissRequest = { showItemEditor = false; editingItemId = null },
-            title = { Text("Edit item") },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = itemTitleDraft,
-                        onValueChange = { itemTitleDraft = it },
-                        label = { Text("Title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = itemSubtitleDraft,
-                        onValueChange = { itemSubtitleDraft = it },
-                        label = { Text("Subtitle (optional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2,
-                        maxLines = 3
-                    )
-                    OutlinedTextField(
-                        value = itemContentDraft,
-                        onValueChange = { itemContentDraft = it },
-                        label = { Text("Main content (optional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 5,
-                        maxLines = 12
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("Custom fields", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { itemCustomFieldsDraft = itemCustomFieldsDraft + ("" to "") }) { Text("+ Add field") }
-                    }
-                    itemCustomFieldsDraft.forEachIndexed { index, field ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
-                                value = field.first,
-                                onValueChange = { value ->
-                                    itemCustomFieldsDraft = itemCustomFieldsDraft.toMutableList().also { it[index] = value to it[index].second }
-                                },
-                                label = { Text("Field name") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = field.second,
-                                    onValueChange = { value ->
-                                        itemCustomFieldsDraft = itemCustomFieldsDraft.toMutableList().also { it[index] = it[index].first to value }
-                                    },
-                                    label = { Text("Value") },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(onClick = { itemCustomFieldsDraft = itemCustomFieldsDraft.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { saveItemEdit() }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { showItemEditor = false; editingItemId = null }) { Text("Cancel") } }
         )
     }
 
