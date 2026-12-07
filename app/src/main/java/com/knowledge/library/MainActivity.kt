@@ -929,8 +929,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 },
                 actions = {
                     TextButton(onClick = {
-                        isEditMode = !isEditMode
-                        if (!isEditMode) { selectionMode = false; selectedNodeIds = emptySet() }
+                        val enteringEditMode = !isEditMode
+                        isEditMode = enteringEditMode
+                        if (!enteringEditMode) {
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            showHomeActionsMenu = false
+                            showAddCollectionDialog = false
+                            showAddNodeDialog = false
+                            showPasteDialog = false
+                        }
                     }) { Text(if (isEditMode) "Done" else "Edit") }
                     if (selectedPkgId != null) {
                         TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
@@ -983,7 +991,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(onClick = { showAddCollectionDialog = true }) { Text("New item") }
+                        Button(
+                            enabled = isEditMode,
+                            onClick = { if (isEditMode) showAddCollectionDialog = true }
+                        ) { Text("New item") }
                         Box {
                             IconButton(onClick = { showHomeActionsMenu = true }) {
                                 Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -1420,7 +1431,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
-    if (showAddNodeDialog) {
+    if (showAddNodeDialog && isEditMode) {
         AlertDialog(
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
             text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
@@ -1429,11 +1440,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
-    if (showAddCollectionDialog) {
+    if (showAddCollectionDialog && isEditMode) {
         AlertDialog(
             onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
             text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
         )
     }
