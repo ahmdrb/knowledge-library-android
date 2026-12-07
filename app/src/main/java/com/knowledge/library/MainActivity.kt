@@ -470,19 +470,43 @@ data class Node(
 data class LibraryPackage(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
-    var nodes: MutableList<Node> = mutableListOf()
+    var nodes: MutableList<Node> = mutableListOf(),
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf()
 ) {
     fun toJson(): JSONObject {
-        val obj = JSONObject().put("id", id).put("title", title)
-        val arr = JSONArray(); nodes.forEach { arr.put(it.toJson()) }
-        return obj.put("nodes", arr)
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        return obj.put("nodes", arr).put("customFields", fields)
     }
     companion object {
         fun fromJson(obj: JSONObject): LibraryPackage {
             val arr = obj.optJSONArray("nodes") ?: JSONArray()
             val nodes = mutableListOf<Node>()
             for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
-            return LibraryPackage(obj.optString("id", UUID.randomUUID().toString()), obj.optString("title", "Untitled Package"), nodes)
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            return LibraryPackage(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled Item"),
+                nodes = nodes,
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields
+            )
         }
     }
 }
@@ -513,7 +537,33 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("knowledge-library-native", 0)
         setContent {
             var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
-            MaterialTheme(colorScheme = if (isDarkMode) darkColorScheme() else lightColorScheme()) {
+            val carbonLight = lightColorScheme(
+                primary = Color(0xFF0F62FE), onPrimary = Color.White,
+                primaryContainer = Color(0xFFD0E2FF), onPrimaryContainer = Color(0xFF001D6C),
+                secondary = Color(0xFF393939), onSecondary = Color.White,
+                background = Color(0xFFF4F4F4), onBackground = Color(0xFF161616),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF161616),
+                surfaceVariant = Color(0xFFE0E0E0), onSurfaceVariant = Color(0xFF525252),
+                outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
+            )
+            val carbonDark = darkColorScheme(
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
+                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
+                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
+                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
+                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
+                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
+                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+            )
+            val carbonShapes = Shapes(
+                small = RoundedCornerShape(0.dp),
+                medium = RoundedCornerShape(0.dp),
+                large = RoundedCornerShape(0.dp)
+            )
+            MaterialTheme(
+                colorScheme = if (isDarkMode) carbonDark else carbonLight,
+                shapes = carbonShapes
+            ) {
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
                 }
@@ -626,7 +676,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         content = node.content,
         customFields = node.customFields.toMutableMap()
     )
-    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg -> LibraryPackage(pkg.id, pkg.title, pkg.nodes.map { deepCopy(it) }.toMutableList()) }
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
+        LibraryPackage(
+            id = pkg.id,
+            title = pkg.title,
+            nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
+            subtitle = pkg.subtitle,
+            content = pkg.content,
+            customFields = pkg.customFields.toMutableMap()
+        )
+    }
 
     fun persistWorkspaces() {
         val arr = JSONArray()
@@ -938,7 +997,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
                     }
-                    CustomThemeSwitch(isDarkMode, onToggleDarkMode)
+                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
                 }
                 
                 Spacer(Modifier.height(16.dp))
@@ -961,18 +1020,20 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(filteredPackages) { pkg ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f).clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }) {
-                                            Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text("${pkg.nodes.size} top-level · ${countNodes(pkg.nodes)} total", style = MaterialTheme.typography.bodySmall)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                            .padding(vertical = 16.dp)
+                                    ) {
+                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (pkg.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        IconButton(enabled = isEditMode, onClick = { renameTargetId = pkg.id; renameText = pkg.title; isRenamingCollection = true; showRenameDialog = true }) { Text("✏️", fontSize = 18.sp) }
-                                        IconButton(enabled = isEditMode, onClick = {
-                                            val backup = deepCopyPackages(packages); packages = packages - pkg; saveData(); if (searchFilterPkgId == pkg.id) searchFilterPkgId = null
-                                            scope.launch { if (snackbarHostState.showSnackbar("'${pkg.title}' deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
-                                        }) { Text("🗑️", fontSize = 20.sp) }
                                     }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                                 }
                             }
                         }
@@ -989,170 +1050,187 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 Divider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-                if (currentPath.isEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        Text("Items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
-                        if (isEditMode) TextButton(onClick = { showAddNodeDialog = true }) { Text("+ Add") }
-                    }
-                    key(refreshCounter) {
-                        LazyColumn(state = listState) {
-                            itemsIndexed(nodesToDisplay.toList(), key = { _, node -> node.id }) { index, node ->
-                                NodeRow(node, 0, index, nodesToDisplay.size, isEditMode, selectionMode, selectedNodeIds,
-                                    onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
-                                    onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
-                                    onClick = {
-                                        if (selectionMode) {
-                                            selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
-                                        } else {
-                                            currentPathIds = currentPathIds + node.id
-                                        }
+                val pageNode = currentPath.lastOrNull()
+                val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
+                val pageTitle = pageNode?.title ?: selectedPkg!!.title
+                val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
+                val pageContent = pageNode?.content ?: selectedPkg!!.content
+                val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+
+                // Compose-owned drafts hold focus/cursor position while the model is autosaved.
+                var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
+                var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
+                var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageFields() {
+                    val updated = pageFieldsDraft
+                        .filter { it.first.isNotBlank() }
+                        .toMap()
+                        .toMutableMap()
+                    if (pageNode != null) pageNode.customFields = updated
+                    else selectedPkg!!.customFields = updated
+                    saveData()
+                }
+
+                LazyColumn(state = listState) {
+                    item {
+                        Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageTitleDraft,
+                                    onValueChange = {
+                                        pageTitleDraft = it
+                                        if (pageNode != null) pageNode.title = it else selectedPkg!!.title = it
+                                        saveData()
                                     },
-                                    onMove = { from, to -> if (to in nodesToDisplay.indices) { val moved = nodesToDisplay.removeAt(from); nodesToDisplay.add(to, moved); saveData() } },
-                                    onMark = { node.isMarked = !node.isMarked; saveData() }
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(0.dp)
                                 )
+                            } else {
+                                Text(pageTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                             }
-                        }
-                    }
-                } else {
-                    val currentItem = currentPath.last()
-                    LazyColumn(state = listState) {
-                        item {
-                            Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
+
+                            if (isEditMode || pageSubtitleDraft.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
                                 if (isEditMode) {
                                     OutlinedTextField(
-                                        value = currentItem.title,
-                                        onValueChange = { currentItem.title = it; saveData() },
-                                        label = { Text("Title") },
-                                        singleLine = true,
-                                        textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        modifier = Modifier.fillMaxWidth()
+                                        value = pageSubtitleDraft,
+                                        onValueChange = {
+                                            pageSubtitleDraft = it
+                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                            saveData()
+                                        },
+                                        label = { Text("Subtitle") },
+                                        placeholder = { Text("Optional summary") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 1,
+                                        maxLines = 3,
+                                        shape = RoundedCornerShape(0.dp)
                                     )
                                 } else {
-                                    Text(currentItem.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                                }
-
-                                if (isEditMode || currentItem.subtitle.isNotBlank()) {
-                                    Spacer(Modifier.height(10.dp))
-                                    if (isEditMode) {
-                                        OutlinedTextField(
-                                            value = currentItem.subtitle,
-                                            onValueChange = { currentItem.subtitle = it; saveData() },
-                                            label = { Text("Subtitle (optional)") },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            minLines = 1,
-                                            maxLines = 3
-                                        )
-                                    } else {
-                                        Text(currentItem.subtitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-
-                                if (isEditMode || currentItem.content.isNotBlank()) {
-                                    Spacer(Modifier.height(16.dp))
-                                    if (isEditMode) {
-                                        OutlinedTextField(
-                                            value = currentItem.content,
-                                            onValueChange = { currentItem.content = it; saveData() },
-                                            label = { Text("Main content (optional)") },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            minLines = 5
-                                        )
-                                    } else {
-                                        Text(currentItem.content, style = MaterialTheme.typography.bodyLarge)
-                                    }
-                                }
-
-                                if (isEditMode || currentItem.customFields.isNotEmpty()) {
-                                    Spacer(Modifier.height(20.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                        Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                        if (isEditMode) {
-                                            TextButton(onClick = {
-                                                var number = currentItem.customFields.size + 1
-                                                var fieldName = "Field $number"
-                                                while (currentItem.customFields.containsKey(fieldName)) {
-                                                    number++
-                                                    fieldName = "Field $number"
-                                                }
-                                                currentItem.customFields[fieldName] = ""
-                                                saveData()
-                                            }) { Text("+ Add field") }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    currentItem.customFields.toList().forEach { (fieldName, fieldValue) ->
-                                        if (isEditMode) {
-                                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                                OutlinedTextField(
-                                                    value = fieldName,
-                                                    onValueChange = { newName ->
-                                                        val updated = currentItem.customFields.toMutableMap()
-                                                        updated.remove(fieldName)
-                                                        updated[newName] = fieldValue
-                                                        currentItem.customFields = updated
-                                                        saveData()
-                                                    },
-                                                    label = { Text("Field name") },
-                                                    singleLine = true,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    OutlinedTextField(
-                                                        value = fieldValue,
-                                                        onValueChange = { newValue ->
-                                                            currentItem.customFields[fieldName] = newValue
-                                                            saveData()
-                                                        },
-                                                        label = { Text("Value") },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    TextButton(onClick = {
-                                                        currentItem.customFields.remove(fieldName)
-                                                        saveData()
-                                                    }) { Text("Remove") }
-                                                }
-                                            }
-                                        } else {
-                                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                                Text(fieldName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(fieldValue, style = MaterialTheme.typography.bodyLarge)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (currentItem.nodes.isNotEmpty() || isEditMode) {
-                                    Spacer(Modifier.height(24.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                        Text("Sub-items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                        if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("+ Add") }
-                                    }
-                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    Text(pageSubtitleDraft, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                        }
-                        itemsIndexed(currentItem.nodes.toList(), key = { _, node -> node.id }) { index, node ->
-                            NodeRow(node, 0, index, currentItem.nodes.size, isEditMode, selectionMode, selectedNodeIds,
-                                onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
-                                onLongPress = { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id },
-                                onClick = {
-                                    if (selectionMode) {
-                                        selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                                Spacer(Modifier.height(16.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageContentDraft,
+                                        onValueChange = {
+                                            pageContentDraft = it
+                                            if (pageNode != null) pageNode.content = it else selectedPkg!!.content = it
+                                            saveData()
+                                        },
+                                        label = { Text("Main content") },
+                                        placeholder = { Text("Write here") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 7,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                } else {
+                                    Text(pageContentDraft, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) {
+                                        TextButton(onClick = {
+                                            var number = pageFieldsDraft.size + 1
+                                            var fieldName = "Field $number"
+                                            while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
+                                                number++
+                                                fieldName = "Field $number"
+                                            }
+                                            pageFieldsDraft = pageFieldsDraft + (fieldName to "")
+                                            persistPageFields()
+                                        }) { Text("Add field") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                pageFieldsDraft.forEachIndexed { index, field ->
+                                    if (isEditMode) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                            OutlinedTextField(
+                                                value = field.first,
+                                                onValueChange = { newName ->
+                                                    if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
+                                                        Toast.makeText(context, "Field names must be unique.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = newName to it[index].second }
+                                                        persistPageFields()
+                                                    }
+                                                },
+                                                label = { Text("Field name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(0.dp)
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = field.second,
+                                                    onValueChange = { newValue ->
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
+                                                        persistPageFields()
+                                                    },
+                                                    label = { Text("Value") },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(0.dp)
+                                                )
+                                                TextButton(onClick = {
+                                                    pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
+                                                    persistPageFields()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
                                     } else {
-                                        currentPathIds = currentPathIds + node.id
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                            Text(field.first, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(field.second, style = MaterialTheme.typography.bodyLarge)
+                                        }
                                     }
-                                },
-                                onMove = { from, to ->
-                                    if (to in currentItem.nodes.indices) {
-                                        val moved = currentItem.nodes.removeAt(from)
-                                        currentItem.nodes.add(to, moved)
-                                        saveData()
-                                    }
-                                },
-                                onMark = { node.isMarked = !node.isMarked; saveData() }
-                            )
+                                }
+                            }
+
+                            if (pageChildren.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
                         }
+                    }
+                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                } else {
+                                    currentPathIds = currentPathIds + node.id
+                                }
+                            },
+                            onMove = { from, to ->
+                                if (to in pageChildren.indices) {
+                                    val moved = pageChildren.removeAt(from)
+                                    pageChildren.add(to, moved)
+                                    saveData()
+                                }
+                            },
+                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                        )
                     }
                 }
             }
@@ -1302,7 +1380,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showRenameDialog) {
         AlertDialog(
-            onDismissRequest = { showRenameDialog = false }, title = { Text(if (isRenamingCollection) "Rename Item" else "Rename Item") },
+            onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
             text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
