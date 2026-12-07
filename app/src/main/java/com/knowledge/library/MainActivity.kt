@@ -1084,15 +1084,44 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-                    if (currentPath.isNotEmpty()) Text("↑ Up", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp), maxLines = 1)
-                    Text(selectedPkg!!.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    currentPath.forEachIndexed { index, node ->
-                        Text(">", color = MaterialTheme.colorScheme.outline, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                        Text(node.title, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (currentPath.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(vertical = 12.dp)
+                    ) {
+                        Text(
+                            "‹ Up",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp),
+                            maxLines = 1
+                        )
+                        Text(
+                            selectedPkg!!.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentPath.dropLast(1).forEachIndexed { index, node ->
+                            Text(" / ", color = MaterialTheme.colorScheme.outline, fontSize = 13.sp)
+                            Text(
+                                node.title,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
-                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                 val pageNode = currentPath.lastOrNull()
                 val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
@@ -1120,7 +1149,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
                 LazyColumn(state = listState) {
                     item {
-                        Column(modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 28.dp, bottom = 18.dp)
+                        ) {
                             if (isEditMode) {
                                 OutlinedTextField(
                                     value = pageTitleDraft,
@@ -1136,7 +1171,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     shape = RoundedCornerShape(0.dp)
                                 )
                             } else {
-                                Text(pageTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    pageTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             }
 
                             if (isEditMode || pageSubtitleDraft.isNotBlank()) {
@@ -1157,7 +1197,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         shape = RoundedCornerShape(0.dp)
                                     )
                                 } else {
-                                    Text(pageSubtitleDraft, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        pageSubtitleDraft,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
 
@@ -1178,7 +1222,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         shape = RoundedCornerShape(0.dp)
                                     )
                                 } else {
-                                    Text(pageContentDraft, style = MaterialTheme.typography.bodyLarge)
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            pageContentDraft,
+                                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                             }
 
@@ -1236,9 +1292,25 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                     } else {
-                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                            Text(field.first, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(field.second, style = MaterialTheme.typography.bodyLarge)
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    field.first,
+                                                    modifier = Modifier.weight(0.38f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    field.second,
+                                                    modifier = Modifier.weight(0.62f),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                                         }
                                     }
                                 }
@@ -1247,7 +1319,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (pageChildren.isNotEmpty() || isEditMode) {
                                 Spacer(Modifier.height(24.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Items", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "Items",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
                                     if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
                                 }
@@ -1490,12 +1568,38 @@ fun NodeRow(
     var offsetY by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     val isSelected = selectedNodeIds.contains(node.id)
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
     Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
         Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) }).padding(vertical = 12.dp)) {
-                Text(node.title, modifier = Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.bodyLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
                 if (isEditMode) {
                     Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
 
