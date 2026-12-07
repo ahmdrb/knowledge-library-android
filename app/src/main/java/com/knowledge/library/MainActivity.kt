@@ -982,7 +982,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    if (selectedPkgId == null || selectedPkg == null) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = if (selectedPkgId == null || selectedPkg == null) 16.dp else 0.dp)
+        ) {
             if (selectedPkgId == null || selectedPkg == null) {
                 Spacer(Modifier.height(16.dp))
                 if (isEditMode) {
@@ -1090,7 +1102,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 12.dp)
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
                         Text(
                             "‹ Up",
