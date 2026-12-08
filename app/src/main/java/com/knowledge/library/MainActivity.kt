@@ -44,7 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TextRange
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -451,7 +451,7 @@ fun findPhraseOccurrence(text: String, phrase: String, occurrence: Int): Int {
     var from = 0
     var foundAt = -1
     repeat(occurrence + 1) {
-        foundAt = text.indexOf(phrase, startIndex = from)
+        foundAt = text.indexOf(phrase, from)
         if (foundAt >= 0) from = foundAt + phrase.length
     }
     return foundAt
@@ -463,7 +463,7 @@ fun countPhraseOccurrencesBefore(text: String, phrase: String, offset: Int): Int
     var count = 0
     val safeOffset = offset.coerceIn(0, text.length)
     while (from < safeOffset) {
-        val found = text.indexOf(phrase, startIndex = from)
+        val found = text.indexOf(phrase, from)
         if (found < 0 || found >= safeOffset) break
         count++
         from = found + phrase.length
