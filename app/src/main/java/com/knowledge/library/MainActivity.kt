@@ -1080,7 +1080,8 @@ data class Node(
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
     var contentImages: MutableList<ContentImage> = mutableListOf(),
     var contentFiles: MutableList<ContentFile> = mutableListOf(),
-    var tags: MutableList<String> = mutableListOf()
+    var tags: MutableList<String> = mutableListOf(),
+    var isArchived: Boolean = false
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1091,6 +1092,7 @@ data class Node(
             .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
+            .put("isArchived", isArchived)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1157,7 +1159,8 @@ data class Node(
                 contentFormats = contentFormats,
                 contentImages = contentImages,
                 contentFiles = contentFiles,
-                tags = tags
+                tags = tags,
+                isArchived = obj.optBoolean("isArchived", false)
             )
         }
     }
@@ -1177,7 +1180,8 @@ data class LibraryPackage(
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
     var contentImages: MutableList<ContentImage> = mutableListOf(),
     var contentFiles: MutableList<ContentFile> = mutableListOf(),
-    var tags: MutableList<String> = mutableListOf()
+    var tags: MutableList<String> = mutableListOf(),
+    var isArchived: Boolean = false
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1188,6 +1192,7 @@ data class LibraryPackage(
             .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
+            .put("isArchived", isArchived)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1254,7 +1259,8 @@ data class LibraryPackage(
                 contentFormats = contentFormats,
                 contentImages = contentImages,
                 contentFiles = contentFiles,
-                tags = tags
+                tags = tags,
+                isArchived = obj.optBoolean("isArchived", false)
             )
         }
     }
@@ -1490,6 +1496,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showStarredOnly by remember { mutableStateOf(false) }
     var showRecentOnly by remember { mutableStateOf(false) }
     var showRecentlyEditedOnly by remember { mutableStateOf(false) }
+    var showArchivedOnly by remember { mutableStateOf(false) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
     var showTagBrowserDialog by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
@@ -1499,6 +1506,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val recentResults = remember(refreshCounter, packages, itemReferences) {
         val results = mutableListOf<RecentItemResult>()
         packages.forEach { pkg ->
+            if (pkg.isArchived) return@forEach
             if (pkg.lastOpenedAt > 0L) {
                 results.add(
                     RecentItemResult(
@@ -1509,6 +1517,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
+                    if (node.isArchived) return@forEach
                     if (node.lastOpenedAt > 0L) {
                         val names = parentNames + node.title
                         results.add(
@@ -1535,6 +1544,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val recentlyEditedResults = remember(refreshCounter, packages, itemReferences) {
         val results = mutableListOf<UpdatedItemResult>()
         packages.forEach { pkg ->
+            if (pkg.isArchived) return@forEach
             if (pkg.lastEditedAt > 0L) {
                 results.add(
                     UpdatedItemResult(
@@ -1545,6 +1555,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
+                    if (node.isArchived) return@forEach
                     if (node.lastEditedAt > 0L) {
                         results.add(
                             UpdatedItemResult(
@@ -1590,6 +1601,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val starredResults = remember(packages, searchFilterPkgId) {
         val results = mutableListOf<SearchResult>()
         packages.forEach { pkg ->
+            if (pkg.isArchived) return@forEach
             if (pkg.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                 results.add(
                     SearchResult(
@@ -1604,6 +1616,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
+                    if (node.isArchived) return@forEach
                     if (node.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                         results.add(
                             SearchResult(
@@ -1636,9 +1649,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
         }
         packages.forEach { pkg ->
+            if (pkg.isArchived) return@forEach
             countTags(pkg.tags)
             fun traverse(nodes: List<Node>) {
                 nodes.forEach { node ->
+                    if (node.isArchived) return@forEach
                     countTags(node.tags)
                     traverse(node.nodes)
                 }
@@ -1654,6 +1669,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         else {
             val results = mutableListOf<SearchResult>()
             packages.forEach { pkg ->
+                if (pkg.isArchived) return@forEach
                 if (pkg.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                     results.add(
                         SearchResult(
@@ -1670,6 +1686,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                     nodes.forEach { node ->
+                        if (node.isArchived) return@forEach
                         if (node.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                             results.add(
                                 SearchResult(
@@ -1691,6 +1708,33 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             results
         }
+    }
+
+    val archivedResults = remember(packages) {
+        val results = mutableListOf<SearchResult>()
+        packages.forEach { pkg ->
+            if (pkg.isArchived) {
+                results.add(SearchResult(
+                    itemId = pkg.id, title = pkg.title, pkg = pkg,
+                    ancestorIds = emptyList(), pathNames = listOf(pkg.title)
+                ))
+            } else {
+                fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                    nodes.forEach { node ->
+                        if (node.isArchived) {
+                            results.add(SearchResult(
+                                itemId = node.id, title = node.title, pkg = pkg,
+                                ancestorIds = ancestors, pathNames = parentNames
+                            ))
+                        } else {
+                            traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                        }
+                    }
+                }
+                traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+            }
+        }
+        results
     }
 
     val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
@@ -1739,6 +1783,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
+                    if (node.isArchived) continue
                     val matchingAttachments = matchingAttachmentNames(node.contentImages, node.contentFiles)
                     if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags, matchingAttachments)) {
                         results.add(
@@ -1766,6 +1811,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
 
             packagesToSearch.forEach { pkg ->
+                if (pkg.isArchived) return@forEach
                 val rootAttachments = matchingAttachmentNames(pkg.contentImages, pkg.contentFiles)
                 if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags, rootAttachments)) {
                     results.add(
@@ -1812,7 +1858,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         contentFormats = node.contentFormats.toMutableList(),
         contentImages = node.contentImages.toMutableList(),
         contentFiles = node.contentFiles.toMutableList(),
-        tags = node.tags.toMutableList()
+        tags = node.tags.toMutableList(),
+        isArchived = node.isArchived
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -1827,6 +1874,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentImages = pkg.contentImages.toMutableList(),
             contentFiles = pkg.contentFiles.toMutableList(),
             tags = pkg.tags.toMutableList(),
+            isArchived = pkg.isArchived,
             isMarked = pkg.isMarked,
             lastOpenedAt = pkg.lastOpenedAt,
             lastEditedAt = pkg.lastEditedAt
@@ -1980,6 +2028,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         showStarredOnly = false
         showRecentOnly = false
         showRecentlyEditedOnly = false
+        showArchivedOnly = false
         selectionMode = false
         selectedNodeIds = emptySet()
     }
@@ -2119,6 +2168,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 contentImages = node.contentImages,
                 contentFiles = node.contentFiles,
                 tags = node.tags,
+                isArchived = node.isArchived,
                 isMarked = node.isMarked,
                 lastOpenedAt = node.lastOpenedAt,
                 lastEditedAt = node.lastEditedAt
@@ -2128,6 +2178,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         fun sanitizeNode(node: Node) {
             node.id = UUID.randomUUID().toString()
             node.isMarked = false
+            node.isArchived = false
             node.lastOpenedAt = 0L
             node.lastEditedAt = 0L
             node.subtitle = ""
@@ -2141,6 +2192,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
         templatePackage.id = UUID.randomUUID().toString()
         templatePackage.isMarked = false
+        templatePackage.isArchived = false
         templatePackage.lastOpenedAt = 0L
         templatePackage.lastEditedAt = 0L
         templatePackage.subtitle = ""
@@ -2182,6 +2234,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             created.id = newRootId
             created.title = cleanTitle
             created.isMarked = false
+            created.isArchived = false
             created.lastOpenedAt = 0L
             created.lastEditedAt = now
             created.subtitle = ""
@@ -2194,6 +2247,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             fun resetNode(node: Node) {
                 node.id = UUID.randomUUID().toString()
                 node.isMarked = false
+                node.isArchived = false
                 node.lastOpenedAt = 0L
                 node.lastEditedAt = 0L
                 node.subtitle = ""
@@ -2263,6 +2317,24 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
+    fun setItemArchived(itemId: String, archived: Boolean): Boolean {
+        val root = packages.firstOrNull { it.id == itemId }
+        if (root != null) {
+            root.isArchived = archived
+            saveData(markAsEdited = false)
+            return true
+        }
+        packages.forEach { owner ->
+            val node = findNode(owner.nodes, itemId)
+            if (node != null) {
+                node.isArchived = archived
+                saveData(markAsEdited = false)
+                return true
+            }
+        }
+        return false
+    }
+
     fun openItemReference(reference: ItemReference) {
         markItemOpened(reference.id)
         selectedPkgId = reference.packageId
@@ -2291,6 +2363,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 contentImages = node.contentImages,
                 contentFiles = node.contentFiles,
                 tags = node.tags,
+                isArchived = node.isArchived,
                 isMarked = node.isMarked,
                 lastOpenedAt = node.lastOpenedAt,
                 lastEditedAt = node.lastEditedAt
@@ -2416,7 +2489,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     contentFormats = duplicate.contentFormats,
                     contentImages = duplicate.contentImages,
                     contentFiles = duplicate.contentFiles,
-                    tags = duplicate.tags
+                    tags = duplicate.tags,
+                    isArchived = duplicate.isArchived
                 )
                 val siblings = if (currentPath.size <= 1) {
                     owner.nodes
@@ -3096,6 +3170,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 .ifBlank { "item" }
                             exportItemLauncher.launch("$safeName.knowledge-item.zip")
                         }) { Text("Export") }
+                        val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
+                        TextButton(onClick = {
+                            val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
+                            val archived = !currentItemArchived
+                            setItemArchived(itemId, archived)
+                            selectedPkgId = null
+                            currentPathIds = emptyList()
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            Toast.makeText(context, if (archived) "Item archived" else "Item restored", Toast.LENGTH_SHORT).show()
+                        }) { Text(if (currentItemArchived) "Restore" else "Archive") }
                         TextButton(onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
                         TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
                             Text("Home", fontWeight = FontWeight.Bold)
@@ -3209,19 +3294,20 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
                             selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null },
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
                             label = { Text("All") }
                         )
                         FilterChip(selected = searchFilterPkgId != null, onClick = { selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
                             selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null },
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
                             label = { Text("Items") }
                         )
                         FilterChip(
                             selected = showStarredOnly,
                             onClick = {
                                 selectedTagFilter = null
+                                showArchivedOnly = false
                                 showStarredOnly = !showStarredOnly
                                 if (showStarredOnly) {
                                     showRecentOnly = false
@@ -3235,6 +3321,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             selected = showRecentOnly,
                             onClick = {
                                 selectedTagFilter = null
+                                showArchivedOnly = false
                                 showRecentOnly = !showRecentOnly
                                 if (showRecentOnly) {
                                     showStarredOnly = false
@@ -3248,6 +3335,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             selected = showRecentlyEditedOnly,
                             onClick = {
                                 selectedTagFilter = null
+                                showArchivedOnly = false
                                 showRecentlyEditedOnly = !showRecentlyEditedOnly
                                 if (showRecentlyEditedOnly) {
                                     showStarredOnly = false
@@ -3259,7 +3347,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                         FilterChip(
                             selected = selectedTagFilter != null,
-                            onClick = { showTagBrowserDialog = true },
+                            onClick = { showArchivedOnly = false; showTagBrowserDialog = true },
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(selectedTagFilter?.let { "#$it" } ?: "Tags")
@@ -3269,12 +3357,78 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
                         )
+                        FilterChip(
+                            selected = showArchivedOnly,
+                            onClick = {
+                                showArchivedOnly = !showArchivedOnly
+                                if (showArchivedOnly) {
+                                    showStarredOnly = false
+                                    showRecentOnly = false
+                                    showRecentlyEditedOnly = false
+                                    selectedTagFilter = null
+                                    searchFilterPkgId = null
+                                    searchScope = "all"
+                                }
+                            },
+                            label = { Text("Archived") }
+                        )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
                 }
                 
                 Spacer(Modifier.height(16.dp))
-                if (searchQuery.isNotBlank()) {
+                if (showArchivedOnly) {
+                    val visibleArchived = archivedResults.filter { result ->
+                        searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
+                            result.pathNames.joinToString(" > ").contains(searchQuery, ignoreCase = true)
+                    }
+                    if (visibleArchived.isEmpty()) {
+                        Text(
+                            if (searchQuery.isBlank()) "Your archive is empty." else "No archived items match '$searchQuery'.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(visibleArchived, key = { it.itemId }) { result ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f).clickable {
+                                                val reference = ItemReference(
+                                                    id = result.itemId,
+                                                    title = result.title,
+                                                    packageId = result.pkg.id,
+                                                    nodePathIds = if (result.itemId == result.pkg.id) emptyList() else result.ancestorIds + result.itemId,
+                                                    breadcrumb = (result.pathNames + result.title).joinToString(" / ")
+                                                )
+                                                openItemReference(reference)
+                                                showArchivedOnly = false
+                                            }
+                                        ) {
+                                            Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                result.pathNames.joinToString(" > "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        TextButton(onClick = {
+                                            setItemArchived(result.itemId, false)
+                                            Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
+                                        }) { Text("Restore") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
                     else {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3481,7 +3635,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }
                 } else {
-                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    val filteredPackages = packages.filter { p -> !p.isArchived && (searchFilterPkgId == null || p.id == searchFilterPkgId) }
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(filteredPackages) { pkg ->
@@ -3574,6 +3728,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageImages = pageNode?.contentImages ?: selectedPkg!!.contentImages
                 val pageFiles = pageNode?.contentFiles ?: selectedPkg!!.contentFiles
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val visiblePageChildren = pageChildren.filterNot { it.isArchived }
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
                 // Compose-owned drafts hold focus/cursor position while the model is autosaved.
@@ -4298,7 +4453,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
-                            if (pageChildren.isNotEmpty() || isEditMode) {
+                            if (visiblePageChildren.isNotEmpty() || isEditMode) {
                                 Spacer(Modifier.height(24.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -4315,8 +4470,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
-                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
-                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                    itemsIndexed(visiblePageChildren, key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, visiblePageChildren.size, isEditMode, selectionMode, selectedNodeIds,
                             onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
                             onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
                             onClick = {
@@ -4328,9 +4483,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             },
                             onMove = { from, to ->
-                                if (to in pageChildren.indices) {
-                                    val moved = pageChildren.removeAt(from)
-                                    pageChildren.add(to, moved)
+                                if (from in visiblePageChildren.indices && to in visiblePageChildren.indices) {
+                                    val moved = visiblePageChildren[from]
+                                    pageChildren.remove(moved)
+                                    val remainingVisible = pageChildren.filterNot { it.isArchived }
+                                    val target = remainingVisible.getOrNull(to)
+                                    val targetIndex = if (target != null) pageChildren.indexOf(target) else pageChildren.size
+                                    pageChildren.add(targetIndex.coerceIn(0, pageChildren.size), moved)
                                     saveData()
                                 }
                             },
