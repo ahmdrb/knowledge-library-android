@@ -868,7 +868,6 @@ fun RichContentRenderer(
 }
 
 
-@Composable
 fun readZipEntryLimited(input: ZipInputStream, maxBytes: Int): ByteArray {
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
@@ -883,6 +882,7 @@ fun readZipEntryLimited(input: ZipInputStream, maxBytes: Int): ByteArray {
     return output.toByteArray()
 }
 
+@Composable
 fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Unit)? = null) {
     val bitmap = remember(file.absolutePath, file.lastModified()) {
         if (!file.exists()) null else runCatching {
@@ -1847,7 +1847,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val packageArray = JSONArray()
                 packages.forEach { packageItem -> packageArray.put(packageItem.toJson()) }
                 val relationshipArray = JSONArray()
-                relationships.forEach { relationshipArray.put(relationship.toJson()) }
+                relationships.forEach { itemRelationship -> relationshipArray.put(itemRelationship.toJson()) }
                 val manifest = JSONObject()
                     .put("format", "knowledge-library-backup")
                     .put("version", 1)
