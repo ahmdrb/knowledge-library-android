@@ -511,6 +511,42 @@ data class LibraryPackage(
     }
 }
 
+data class ItemRelationship(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceItemId: String,
+    val targetItemId: String,
+    var label: String,
+    var description: String = "",
+    var isDirectional: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sourceItemId", sourceItemId)
+        .put("targetItemId", targetItemId)
+        .put("label", label)
+        .put("description", description)
+        .put("isDirectional", isDirectional)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemRelationship(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            sourceItemId = obj.optString("sourceItemId", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            label = obj.optString("label", "Related to"),
+            description = obj.optString("description", ""),
+            isDirectional = obj.optBoolean("isDirectional", true)
+        )
+    }
+}
+
+data class ItemReference(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val nodePathIds: List<String>,
+    val breadcrumb: String
+)
+
 data class Workspace(
     val id: String = UUID.randomUUID().toString(),
     var name: String = ""
@@ -596,6 +632,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var isEditMode by remember { mutableStateOf(false) }
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var showRelationshipDialog by remember { mutableStateOf(false) }
+    var editingRelationshipId by remember { mutableStateOf<String?>(null) }
+    var relationshipTargetSearch by remember { mutableStateOf("") }
+    var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipLabelDraft by remember { mutableStateOf("") }
+    var relationshipDescriptionDraft by remember { mutableStateOf("") }
+    var relationshipIsDirectional by remember { mutableStateOf(true) }
     var selectedPkgId by remember { mutableStateOf<String?>(null) }
     var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var refreshCounter by remember { mutableStateOf(0) }
@@ -614,6 +658,23 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
     } else mutableListOf()
     
+    val itemReferences = remember(packages) {
+        val refs = mutableListOf<ItemReference>()
+        packages.forEach { pkg ->
+            refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
+            fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    val path = parentPath + node.id
+                    val names = parentNames + node.title
+                    refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
+                    addNested(node.nodes, path, names)
+                }
+            }
+            addNested(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        refs
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf("all") }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
@@ -704,10 +765,24 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             val list = mutableListOf<LibraryPackage>()
             for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
             packages = list
+            val relationshipArray = JSONArray(
+                prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
+            )
+            relationships = (0 until relationshipArray.length()).mapNotNull { index ->
+                runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
+            }
             refreshCounter++
         } catch (e: Throwable) {
             e.printStackTrace()
             packages = emptyList()
+        }
+    }
+
+    fun saveRelationships() {
+        val arr = JSONArray()
+        relationships.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
         }
     }
 
@@ -785,7 +860,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val created = Workspace(name = cleanName)
         workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
         activeWorkspaceId = created.id
-        prefs.edit().putString("workspace_data_" + created.id, "[]").apply()
+        prefs.edit()
+            .putString("workspace_data_" + created.id, "[]")
+            .putString("workspace_relationships_" + created.id, "[]")
+            .apply()
         persistWorkspaces()
         loadData(created.id)
         clearWorkspaceNavigation()
@@ -812,7 +890,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
         val current = workspaces.firstOrNull { it.id == targetId } ?: return
         if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
-        prefs.edit().remove("workspace_data_" + current.id).apply()
+        prefs.edit()
+            .remove("workspace_data_" + current.id)
+            .remove("workspace_relationships_" + current.id)
+            .apply()
         workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
         if (activeWorkspaceId == current.id) {
             val next = workspaces.first()
@@ -838,6 +919,65 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             if (found != null) return found
         }
         return null
+    }
+
+    fun openItemReference(reference: ItemReference) {
+        selectedPkgId = reference.packageId
+        currentPathIds = reference.nodePathIds
+        searchQuery = ""
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
+        editingRelationshipId = existing?.id
+        relationshipTargetId = existing?.let {
+            if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
+        }
+        relationshipTargetSearch = relationshipTargetId?.let { target ->
+            itemReferences.firstOrNull { it.id == target }?.title
+        } ?: ""
+        relationshipLabelDraft = existing?.label ?: ""
+        relationshipDescriptionDraft = existing?.description ?: ""
+        relationshipIsDirectional = existing?.isDirectional ?: true
+        showRelationshipDialog = true
+    }
+
+    fun saveRelationship(currentItemId: String) {
+        val targetId = relationshipTargetId ?: return
+        val cleanLabel = relationshipLabelDraft.trim()
+        if (cleanLabel.isEmpty() || targetId == currentItemId) return
+        val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val updated = if (existing != null) {
+            relationships.map { relationship ->
+                if (relationship.id == existing.id) {
+                    relationship.copy(
+                        sourceItemId = currentItemId,
+                        targetItemId = targetId,
+                        label = cleanLabel,
+                        description = relationshipDescriptionDraft.trim(),
+                        isDirectional = relationshipIsDirectional
+                    )
+                } else relationship
+            }
+        } else {
+            relationships + ItemRelationship(
+                sourceItemId = currentItemId,
+                targetItemId = targetId,
+                label = cleanLabel,
+                description = relationshipDescriptionDraft.trim(),
+                isDirectional = relationshipIsDirectional
+            )
+        }
+        relationships = updated
+        saveRelationships()
+        showRelationshipDialog = false
+        editingRelationshipId = null
+        relationshipTargetSearch = ""
+        relationshipTargetId = null
+        relationshipLabelDraft = ""
+        relationshipDescriptionDraft = ""
+        relationshipIsDirectional = true
     }
 
     fun parseAndImport(text: String) {
@@ -1328,6 +1468,81 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
+                            val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val pageRelationships = relationships.filter {
+                                it.sourceItemId == currentItemId || it.targetItemId == currentItemId
+                            }
+
+                            if (pageRelationships.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Relationships",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode) {
+                                        TextButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                            Text("Add")
+                                        }
+                                    }
+                                }
+                                pageRelationships.forEach { relationship ->
+                                    val isSource = relationship.sourceItemId == currentItemId
+                                    val otherItemId = if (isSource) relationship.targetItemId else relationship.sourceItemId
+                                    val otherItem = itemReferences.firstOrNull { it.id == otherItemId }
+                                    if (otherItem != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { openItemReference(otherItem) }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val relationshipText = when {
+                                                    !relationship.isDirectional -> "${relationship.label}  —  ${otherItem.title}"
+                                                    isSource -> "${relationship.label}  →  ${otherItem.title}"
+                                                    else -> "${otherItem.title}  →  ${relationship.label}  →  this item"
+                                                }
+                                                Text(
+                                                    relationshipText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (relationship.description.isNotBlank()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        relationship.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                TextButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(onClick = {
+                                                    relationships = relationships.filterNot { it.id == relationship.id }
+                                                    saveRelationships()
+                                                }) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            } else {
+                                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    }
+                                }
+                            }
+
                             if (pageChildren.isNotEmpty() || isEditMode) {
                                 Spacer(Modifier.height(24.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1446,6 +1661,106 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Delete permanently") }
             },
             dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRelationshipDialog) {
+        val filteredRelationshipTargets = itemReferences.filter { reference ->
+            reference.id != (currentPath.lastOrNull()?.id ?: selectedPkgId) &&
+                (relationshipTargetSearch.isBlank() ||
+                    reference.title.contains(relationshipTargetSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(relationshipTargetSearch, ignoreCase = true))
+        }.take(40)
+        val currentRelationshipItemId = currentPath.lastOrNull()?.id ?: selectedPkgId.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showRelationshipDialog = false; editingRelationshipId = null },
+            title = { Text(if (editingRelationshipId == null) "Add relationship" else "Edit relationship") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = relationshipTargetSearch,
+                        onValueChange = {
+                            relationshipTargetSearch = it
+                            relationshipTargetId = null
+                        },
+                        label = { Text("Find item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredRelationshipTargets.forEach { reference ->
+                            val selected = relationshipTargetId == reference.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        relationshipTargetId = reference.id
+                                        relationshipTargetSearch = reference.title
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    reference.title,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = relationshipLabelDraft,
+                        onValueChange = { relationshipLabelDraft = it },
+                        label = { Text("Relationship type") },
+                        placeholder = { Text("e.g. depends on, contains, influences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = relationshipDescriptionDraft,
+                        onValueChange = { relationshipDescriptionDraft = it },
+                        label = { Text("Description (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Directional", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = relationshipIsDirectional,
+                            onCheckedChange = { relationshipIsDirectional = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = relationshipTargetId != null &&
+                        relationshipTargetId != currentRelationshipItemId &&
+                        relationshipLabelDraft.isNotBlank(),
+                    onClick = { saveRelationship(currentRelationshipItemId) }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 
