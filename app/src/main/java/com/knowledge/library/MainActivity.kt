@@ -519,6 +519,146 @@ data class MarkdownTableBlock(
     val rows: List<List<String>>
 )
 
+data class MathDisplayBlock(
+    val start: Int,
+    val end: Int,
+    val formula: String
+)
+
+data class RichDisplayBlock(
+    val start: Int,
+    val end: Int,
+    val tableRows: List<List<String>>? = null,
+    val formula: String? = null
+)
+
+data class InlineMathBlock(val start: Int, val end: Int, val formula: String)
+
+fun parseDisplayMathBlocks(text: String): List<MathDisplayBlock> {
+    val blocks = mutableListOf<MathDisplayBlock>()
+    var searchFrom = 0
+    while (searchFrom < text.length) {
+        val open = text.indexOf("$$", searchFrom)
+        if (open < 0) break
+        val lineStart = text.lastIndexOf('\n', (open - 1).coerceAtLeast(0)) + 1
+        if (text.substring(lineStart, open).isNotBlank()) {
+            searchFrom = open + 2
+            continue
+        }
+        val close = text.indexOf("$$", open + 2)
+        if (close < 0) break
+        val formula = text.substring(open + 2, close).trim()
+        var end = close + 2
+        if (end < text.length && text[end] == '\r') end++
+        if (end < text.length && text[end] == '\n') end++
+        blocks.add(MathDisplayBlock(open, end, formula))
+        searchFrom = end
+    }
+    return blocks
+}
+
+fun parseInlineMathBlocks(text: String, start: Int, end: Int): List<InlineMathBlock> {
+    val blocks = mutableListOf<InlineMathBlock>()
+    var cursor = start.coerceIn(0, text.length)
+    val limit = end.coerceIn(cursor, text.length)
+    while (cursor < limit) {
+        val open = text.indexOf('$', cursor)
+        if (open < 0 || open >= limit) break
+        if (open + 1 < limit && text[open + 1] == '$') {
+            cursor = open + 2
+            continue
+        }
+        if (open > 0 && text[open - 1] == '\\') {
+            cursor = open + 1
+            continue
+        }
+        val close = text.indexOf('$', open + 1)
+        if (close < 0 || close >= limit || (close + 1 < limit && text[close + 1] == '$')) {
+            cursor = open + 1
+            continue
+        }
+        val formula = text.substring(open + 1, close).trim()
+        if (formula.isNotEmpty()) blocks.add(InlineMathBlock(open, close + 1, formula))
+        cursor = close + 1
+    }
+    return blocks
+}
+
+fun toReadableMath(source: String): String {
+    val greek = mapOf(
+        "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ",
+        "epsilon" to "ε", "varepsilon" to "ϵ", "zeta" to "ζ", "eta" to "η",
+        "theta" to "θ", "vartheta" to "ϑ", "iota" to "ι", "kappa" to "κ",
+        "lambda" to "λ", "mu" to "μ", "nu" to "ν", "xi" to "ξ", "omicron" to "ο",
+        "pi" to "π", "varpi" to "ϖ", "rho" to "ρ", "varrho" to "ϱ",
+        "sigma" to "σ", "varsigma" to "ς", "tau" to "τ", "upsilon" to "υ",
+        "phi" to "φ", "varphi" to "ϕ", "chi" to "χ", "psi" to "ψ", "omega" to "ω",
+        "Gamma" to "Γ", "Delta" to "Δ", "Theta" to "Θ", "Lambda" to "Λ",
+        "Xi" to "Ξ", "Pi" to "Π", "Sigma" to "Σ", "Upsilon" to "Υ",
+        "Phi" to "Φ", "Psi" to "Ψ", "Omega" to "Ω"
+    )
+    val symbols = mapOf(
+        "times" to "×", "cdot" to "·", "div" to "÷", "pm" to "±", "mp" to "∓",
+        "neq" to "≠", "ne" to "≠", "leq" to "≤", "le" to "≤", "geq" to "≥", "ge" to "≥",
+        "approx" to "≈", "equiv" to "≡", "infty" to "∞", "sum" to "∑", "prod" to "∏",
+        "int" to "∫", "oint" to "∮", "partial" to "∂", "nabla" to "∇",
+        "rightarrow" to "→", "to" to "→", "leftarrow" to "←", "leftrightarrow" to "↔",
+        "Rightarrow" to "⇒", "Leftarrow" to "⇐", "Leftrightarrow" to "⇔",
+        "forall" to "∀", "exists" to "∃", "in" to "∈", "notin" to "∉",
+        "subset" to "⊂", "subseteq" to "⊆", "supset" to "⊃", "supseteq" to "⊇",
+        "cup" to "∪", "cap" to "∩", "emptyset" to "∅", "therefore" to "∴",
+        "because" to "∵", "angle" to "∠", "degree" to "°", "circ" to "°",
+        "ldots" to "…", "cdots" to "⋯", "Re" to "ℜ", "Im" to "ℑ"
+    )
+    val superscripts = mapOf(
+        '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+        '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+        '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+        'n' to 'ⁿ', 'i' to 'ⁱ'
+    )
+    val subscripts = mapOf(
+        '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+        '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+        '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
+        'i' to 'ᵢ', 'j' to 'ⱼ', 'n' to 'ₙ', 'x' to 'ₓ'
+    )
+
+    var result = source
+    result = result.replace(Regex("""\\(?:dfrac|tfrac|frac)\{([^{}]*)\}\{([^{}]*)\}""")) {
+        "(\${it.groupValues[1]})⁄(\${it.groupValues[2]})"
+    }
+    result = result.replace(Regex("""\\sqrt(?:\[(\d+)\])?\{([^{}]*)\}""")) {
+        val index = it.groupValues[1]
+        (if (index.isBlank()) "√" else "root[$index]") + "(\${it.groupValues[2]})"
+    }
+    result = result.replace(Regex("""\\(?:text|mathrm|operatorname)\{([^{}]*)\}""")) { it.groupValues[1] }
+    result = result.replace(Regex("""\\mathbb\{([A-Z])\}""")) {
+        mapOf("N" to "ℕ", "Z" to "ℤ", "Q" to "ℚ", "R" to "ℝ", "C" to "ℂ")
+            .getOrDefault(it.groupValues[1], it.groupValues[1])
+    }
+    result = result.replace(Regex("""\^\{([^{}]+)\}""")) {
+        it.groupValues[1].map { ch -> superscripts[ch] ?: ch }.joinToString("")
+    }
+    result = result.replace(Regex("""_\{([^{}]+)\}""")) {
+        it.groupValues[1].map { ch -> subscripts[ch] ?: ch }.joinToString("")
+    }
+    result = result.replace(Regex("""\^([0-9])""")) {
+        superscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
+    }
+    result = result.replace(Regex("""_([0-9])""")) {
+        subscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
+    }
+    result = result.replace(Regex("""\\([A-Za-z]+)""")) {
+        greek[it.groupValues[1]] ?: symbols[it.groupValues[1]] ?: it.groupValues[1]
+    }
+    result = result.replace("\\left", "").replace("\\right", "")
+        .replace("\\,", " ").replace("\\;", " ").replace("\\quad", "   ")
+        .replace("\\%", "%").replace("\\_", "_")
+        .replace("{", "").replace("}", "")
+    return result.trim()
+}
+
+
 fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
     val lines = text.split('\n')
     val offsets = IntArray(lines.size)
