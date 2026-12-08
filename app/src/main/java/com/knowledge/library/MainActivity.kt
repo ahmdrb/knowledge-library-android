@@ -637,6 +637,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var editingRelationshipId by remember { mutableStateOf<String?>(null) }
     var relationshipTargetSearch by remember { mutableStateOf("") }
     var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipSourceIsCurrent by remember { mutableStateOf(true) }
     var relationshipLabelDraft by remember { mutableStateOf("") }
     var relationshipDescriptionDraft by remember { mutableStateOf("") }
     var relationshipIsDirectional by remember { mutableStateOf(true) }
@@ -931,6 +932,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
         editingRelationshipId = existing?.id
+        relationshipSourceIsCurrent = existing == null || existing.sourceItemId == currentItemId
         relationshipTargetId = existing?.let {
             if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
         }
@@ -948,12 +950,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val cleanLabel = relationshipLabelDraft.trim()
         if (cleanLabel.isEmpty() || targetId == currentItemId) return
         val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val sourceId = if (relationshipSourceIsCurrent) currentItemId else targetId
+        val destinationId = if (relationshipSourceIsCurrent) targetId else currentItemId
         val updated = if (existing != null) {
             relationships.map { relationship ->
                 if (relationship.id == existing.id) {
                     relationship.copy(
-                        sourceItemId = currentItemId,
-                        targetItemId = targetId,
+                        sourceItemId = sourceId,
+                        targetItemId = destinationId,
                         label = cleanLabel,
                         description = relationshipDescriptionDraft.trim(),
                         isDirectional = relationshipIsDirectional
@@ -962,8 +966,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
         } else {
             relationships + ItemRelationship(
-                sourceItemId = currentItemId,
-                targetItemId = targetId,
+                sourceItemId = sourceId,
+                targetItemId = destinationId,
                 label = cleanLabel,
                 description = relationshipDescriptionDraft.trim(),
                 isDirectional = relationshipIsDirectional
@@ -978,6 +982,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         relationshipLabelDraft = ""
         relationshipDescriptionDraft = ""
         relationshipIsDirectional = true
+        relationshipSourceIsCurrent = true
     }
 
     fun parseAndImport(text: String) {
