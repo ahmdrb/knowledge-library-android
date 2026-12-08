@@ -1581,6 +1581,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showEmptyTrashDialog by remember { mutableStateOf(false) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
     var showTagBrowserDialog by remember { mutableStateOf(false) }
+    var showTagManagerDialog by remember { mutableStateOf(false) }
+    var showTagRenameDialog by remember { mutableStateOf(false) }
+    var tagRenameTarget by remember { mutableStateOf<String?>(null) }
+    var tagRenameDraft by remember { mutableStateOf("") }
+    var showTagDeleteDialog by remember { mutableStateOf(false) }
+    var tagDeleteTarget by remember { mutableStateOf<String?>(null) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
@@ -1738,6 +1744,30 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             fun traverse(nodes: List<Node>) {
                 nodes.forEach { node ->
                     if (node.isArchived || node.isDeleted) return@forEach
+                    countTags(node.tags)
+                    traverse(node.nodes)
+                }
+            }
+            traverse(pkg.nodes)
+        }
+        counts.entries.sortedBy { it.key.lowercase() }.map { it.key to it.value }
+    }
+
+    val allTagCounts = remember(packages) {
+        val counts = linkedMapOf<String, Int>()
+        fun countTags(itemTags: List<String>) {
+            itemTags.map { it.trim().removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .forEach { tag ->
+                    val canonical = counts.keys.firstOrNull { it.equals(tag, ignoreCase = true) } ?: tag
+                    counts[canonical] = (counts[canonical] ?: 0) + 1
+                }
+        }
+        packages.forEach { pkg ->
+            countTags(pkg.tags)
+            fun traverse(nodes: List<Node>) {
+                nodes.forEach { node ->
                     countTags(node.tags)
                     traverse(node.nodes)
                 }
@@ -2060,6 +2090,69 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         // Replacing each node here caused the active editor to lose its input state.
         packages = packages.toList()
         refreshCounter++
+    }
+
+    fun normalizeManagedTag(raw: String): String =
+        raw.trim().removePrefix("#").trim().replace(Regex("\\s+"), " ").take(40)
+
+    fun renameWorkspaceTag(oldTag: String, rawNewTag: String) {
+        val newTag = normalizeManagedTag(rawNewTag)
+        if (newTag.isBlank()) return
+        var changed = 0
+        fun rename(tags: MutableList<String>) {
+            val updated = tags.map { tag ->
+                if (tag.equals(oldTag, ignoreCase = true)) {
+                    changed++
+                    newTag
+                } else tag
+            }.distinctBy { it.lowercase() }
+            tags.clear()
+            tags.addAll(updated)
+        }
+        packages.forEach { pkg ->
+            rename(pkg.tags)
+            fun traverse(nodes: List<Node>) {
+                nodes.forEach { node ->
+                    rename(node.tags)
+                    traverse(node.nodes)
+                }
+            }
+            traverse(pkg.nodes)
+        }
+        if (selectedTagFilter?.equals(oldTag, ignoreCase = true) == true) {
+            selectedTagFilter = newTag
+        }
+        saveData(markAsEdited = false)
+        Toast.makeText(
+            context,
+            if (newTag.equals(oldTag, ignoreCase = true)) "Tag updated on $changed items."
+            else "Tag renamed on $changed items. Matching tags were merged.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun deleteWorkspaceTag(tagToDelete: String) {
+        var removed = 0
+        fun remove(tags: MutableList<String>) {
+            val oldSize = tags.size
+            tags.removeAll { it.equals(tagToDelete, ignoreCase = true) }
+            removed += oldSize - tags.size
+        }
+        packages.forEach { pkg ->
+            remove(pkg.tags)
+            fun traverse(nodes: List<Node>) {
+                nodes.forEach { node ->
+                    remove(node.tags)
+                    traverse(node.nodes)
+                }
+            }
+            traverse(pkg.nodes)
+        }
+        if (selectedTagFilter?.equals(tagToDelete, ignoreCase = true) == true) {
+            selectedTagFilter = null
+        }
+        saveData(markAsEdited = false)
+        Toast.makeText(context, "Removed tag from $removed items.", Toast.LENGTH_SHORT).show()
     }
 
     fun appendImageToItem(packageId: String, targetId: String, image: ContentImage): Boolean {
@@ -3608,6 +3701,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     onClick = {
                                         showHomeActionsMenu = false
                                         showTemplateManagerDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Manage tags") },
+                                    onClick = {
+                                        showHomeActionsMenu = false
+                                        showTagManagerDialog = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -5428,7 +5528,156 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTagBrowserDialog = false }) { Text("Close") }
+                Row {
+                    if (isEditMode) {
+                        TextButton(onClick = {
+                            showTagBrowserDialog = false
+                            showTagManagerDialog = true
+                        }) { Text("Manage tags") }
+                    }
+                    TextButton(onClick = { showTagBrowserDialog = false }) { Text("Close") }
+                }
+            }
+        )
+    }
+
+    if (showTagManagerDialog) {
+        AlertDialog(
+            onDismissRequest = { showTagManagerDialog = false },
+            title = { Text("Manage tags") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Tags are managed across this entire workspace, including archived and deleted items.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (allTagCounts.isEmpty()) {
+                        Text(
+                            "No tags to manage yet. Add tags from any item page in Edit Mode.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        allTagCounts.forEach { (tag, count) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("#$tag", fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "$count " + if (count == 1) "item" else "items",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    tagRenameTarget = tag
+                                    tagRenameDraft = tag
+                                    showTagManagerDialog = false
+                                    showTagRenameDialog = true
+                                }) { Text("Rename") }
+                                TextButton(
+                                    onClick = {
+                                        tagDeleteTarget = tag
+                                        showTagManagerDialog = false
+                                        showTagDeleteDialog = true
+                                    },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) { Text("Remove") }
+                            }
+                            Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTagManagerDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showTagRenameDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showTagRenameDialog = false
+                showTagManagerDialog = true
+            },
+            title = { Text("Rename tag") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = tagRenameDraft,
+                        onValueChange = { tagRenameDraft = it.take(80) },
+                        label = { Text("New tag name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "The name is updated everywhere in this workspace. If the new name already exists, matching tags are merged.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = normalizeManagedTag(tagRenameDraft).isNotBlank(),
+                    onClick = {
+                        tagRenameTarget?.let { renameWorkspaceTag(it, tagRenameDraft) }
+                        showTagRenameDialog = false
+                        showTagManagerDialog = true
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTagRenameDialog = false
+                    showTagManagerDialog = true
+                }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showTagDeleteDialog) {
+        val targetTag = tagDeleteTarget
+        AlertDialog(
+            onDismissRequest = {
+                showTagDeleteDialog = false
+                showTagManagerDialog = true
+            },
+            title = { Text("Remove tag?") },
+            text = {
+                Text(
+                    "Remove #${targetTag ?: ""} from every item in this workspace? " +
+                        "Items and their content will remain unchanged."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        targetTag?.let { deleteWorkspaceTag(it) }
+                        showTagDeleteDialog = false
+                        showTagManagerDialog = true
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("Remove tag") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTagDeleteDialog = false
+                    showTagManagerDialog = true
+                }) { Text("Cancel") }
             }
         )
     }
