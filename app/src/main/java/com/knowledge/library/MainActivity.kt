@@ -1306,6 +1306,63 @@ data class ItemRelationship(
     }
 }
 
+data class LinkIntegrityReport(
+    val brokenContentLinkIds: Set<String> = emptySet(),
+    val brokenRelationshipIds: Set<String> = emptySet(),
+    val affectedItemTitles: List<String> = emptyList()
+) {
+    val hasIssues: Boolean
+        get() = brokenContentLinkIds.isNotEmpty() || brokenRelationshipIds.isNotEmpty()
+}
+
+fun inspectLinkIntegrity(
+    packages: List<LibraryPackage>,
+    relationships: List<ItemRelationship>
+): LinkIntegrityReport {
+    val knownItemIds = linkedSetOf<String>()
+    fun collectNodeIds(node: Node) {
+        knownItemIds.add(node.id)
+        node.nodes.forEach { collectNodeIds(it) }
+    }
+    packages.forEach { pkg ->
+        knownItemIds.add(pkg.id)
+        pkg.nodes.forEach { collectNodeIds(it) }
+    }
+
+    val brokenLinkIds = linkedSetOf<String>()
+    val affectedTitles = linkedSetOf<String>()
+    fun inspectContentLinks(title: String, content: String, links: List<ContentLink>) {
+        links.forEach { link ->
+            val missingTarget = link.targetItemId !in knownItemIds
+            val missingPhrase = findPhraseOccurrence(content, link.phrase, link.occurrence) < 0
+            if (missingTarget || missingPhrase) {
+                brokenLinkIds.add(link.id)
+                affectedTitles.add(title.ifBlank { "Untitled item" })
+            }
+        }
+    }
+    fun inspectNodes(nodes: List<Node>) {
+        nodes.forEach { node ->
+            inspectContentLinks(node.title, node.content, node.contentLinks)
+            inspectNodes(node.nodes)
+        }
+    }
+    packages.forEach { pkg ->
+        inspectContentLinks(pkg.title, pkg.content, pkg.contentLinks)
+        inspectNodes(pkg.nodes)
+    }
+
+    val brokenRelationshipIds = relationships.filter {
+        it.sourceItemId !in knownItemIds || it.targetItemId !in knownItemIds
+    }.map { it.id }.toSet()
+
+    return LinkIntegrityReport(
+        brokenContentLinkIds = brokenLinkIds,
+        brokenRelationshipIds = brokenRelationshipIds,
+        affectedItemTitles = affectedTitles.take(8)
+    )
+}
+
 data class ItemReference(
     val id: String,
     val title: String,
@@ -1449,6 +1506,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var saveTemplateName by remember { mutableStateOf("") }
     var showTemplatePickerDialog by remember { mutableStateOf(false) }
     var showTemplateManagerDialog by remember { mutableStateOf(false) }
+    var showLinkIntegrityDialog by remember { mutableStateOf(false) }
     var showTemplateRenameDialog by remember { mutableStateOf(false) }
     var templateRenameTargetId by remember { mutableStateOf<String?>(null) }
     var templateRenameDraft by remember { mutableStateOf("") }
@@ -3552,6 +3610,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         showTemplateManagerDialog = true
                                     }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Check link integrity") },
+                                    onClick = {
+                                        showHomeActionsMenu = false
+                                        showLinkIntegrityDialog = true
+                                    }
+                                )
                                 Divider()
                                 DropdownMenuItem(text = { Text("Import backup") }, onClick = {
                                     showHomeActionsMenu = false
@@ -5488,6 +5553,102 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             },
             dismissButton = {
                 TextButton(onClick = { showSaveTemplateDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showLinkIntegrityDialog) {
+        val report = remember(packages, relationships) {
+            inspectLinkIntegrity(packages, relationships)
+        }
+        AlertDialog(
+            onDismissRequest = { showLinkIntegrityDialog = false },
+            title = { Text("Link integrity") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!report.hasIssues) {
+                        Text(
+                            "Everything looks good. No broken internal links or relationships were found.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "${report.brokenContentLinkIds.size} broken internal " +
+                                if (report.brokenContentLinkIds.size == 1) "link" else "links",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "${report.brokenRelationshipIds.size} relationship " +
+                                if (report.brokenRelationshipIds.size == 1) "references a missing item." else "references point to missing items."
+                        )
+                        if (report.affectedItemTitles.isNotEmpty()) {
+                            Text(
+                                "Affected items",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            report.affectedItemTitles.forEach { title ->
+                                Text("• $title", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Text(
+                            "Repair removes only invalid links and relationships. Your items, notes, and attachments are not deleted.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (report.hasIssues) {
+                    TextButton(onClick = {
+                        val brokenLinkIds = report.brokenContentLinkIds
+                        val brokenRelationshipIds = report.brokenRelationshipIds
+                        var removedLinks = 0
+                        fun repairNodes(nodes: List<Node>) {
+                            nodes.forEach { node ->
+                                val kept = node.contentLinks.filterNot { link ->
+                                    val remove = link.id in brokenLinkIds
+                                    if (remove) removedLinks++
+                                    remove
+                                }
+                                node.contentLinks = kept.toMutableList()
+                                repairNodes(node.nodes)
+                            }
+                        }
+                        packages.forEach { pkg ->
+                            val kept = pkg.contentLinks.filterNot { link ->
+                                val remove = link.id in brokenLinkIds
+                                if (remove) removedLinks++
+                                remove
+                            }
+                            pkg.contentLinks = kept.toMutableList()
+                            repairNodes(pkg.nodes)
+                        }
+                        relationships = relationships.filterNot { it.id in brokenRelationshipIds }
+                        saveData(markAsEdited = false)
+                        saveRelationships()
+                        showLinkIntegrityDialog = false
+                        Toast.makeText(
+                            context,
+                            "Removed $removedLinks broken links and ${brokenRelationshipIds.size} broken relationships",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }) { Text("Repair links") }
+                } else {
+                    TextButton(onClick = { showLinkIntegrityDialog = false }) { Text("Done") }
+                }
+            },
+            dismissButton = {
+                if (report.hasIssues) {
+                    TextButton(onClick = { showLinkIntegrityDialog = false }) { Text("Cancel") }
+                }
             }
         )
     }
