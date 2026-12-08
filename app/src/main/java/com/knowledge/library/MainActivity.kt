@@ -1992,6 +1992,172 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         selectedNodeIds = emptySet()
     }
 
+    fun duplicateCurrentItem() {
+        val owner = selectedPkg ?: return
+        val sourceNode = currentPath.lastOrNull()
+        val duplicate = if (sourceNode == null) {
+            deepCopyPackages(listOf(owner)).single()
+        } else {
+            val node = deepCopy(sourceNode)
+            LibraryPackage(
+                id = node.id,
+                title = node.title,
+                nodes = node.nodes,
+                subtitle = node.subtitle,
+                content = node.content,
+                customFields = node.customFields,
+                contentLinks = node.contentLinks,
+                contentFormats = node.contentFormats,
+                contentImages = node.contentImages,
+                contentFiles = node.contentFiles,
+                isMarked = node.isMarked,
+                lastOpenedAt = node.lastOpenedAt,
+                lastEditedAt = node.lastEditedAt
+            )
+        }
+
+        val idMap = linkedMapOf<String, String>()
+        val oldRootId = duplicate.id
+        duplicate.id = UUID.randomUUID().toString()
+        idMap[oldRootId] = duplicate.id
+        fun assignNewIds(node: Node) {
+            val oldId = node.id
+            node.id = UUID.randomUUID().toString()
+            idMap[oldId] = node.id
+            node.nodes.forEach { assignNewIds(it) }
+        }
+        duplicate.nodes.forEach { assignNewIds(it) }
+
+        val attachmentNames = linkedSetOf<String>()
+        duplicate.contentImages.forEach { attachmentNames.add(it.fileName) }
+        duplicate.contentFiles.forEach { attachmentNames.add(it.fileName) }
+        fun collectNodeAttachments(nodes: List<Node>) {
+            nodes.forEach { node ->
+                node.contentImages.forEach { attachmentNames.add(it.fileName) }
+                node.contentFiles.forEach { attachmentNames.add(it.fileName) }
+                collectNodeAttachments(node.nodes)
+            }
+        }
+        collectNodeAttachments(duplicate.nodes)
+
+        val attachmentDirectory = File(context.filesDir, "attachments").apply { mkdirs() }
+        val attachmentNameMap = linkedMapOf<String, String>()
+        val createdAttachmentFiles = mutableListOf<File>()
+        try {
+            attachmentNames.forEach { oldName ->
+                if (oldName.isNotBlank() && oldName == File(oldName).name &&
+                    !oldName.contains("..") && oldName.matches(Regex("[A-Za-z0-9._-]+"))
+                ) {
+                    val source = File(attachmentDirectory, oldName)
+                    if (source.isFile) {
+                        val extension = oldName.substringAfterLast('.', "")
+                            .takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) }
+                        val newName = UUID.randomUUID().toString() +
+                            (extension?.let { ".$it" } ?: "")
+                        val destination = File(attachmentDirectory, newName)
+                        source.copyTo(destination, overwrite = false)
+                        attachmentNameMap[oldName] = newName
+                        createdAttachmentFiles.add(destination)
+                    }
+                }
+            }
+
+            fun remapLinks(links: MutableList<ContentLink>): MutableList<ContentLink> =
+                links.map { link ->
+                    link.copy(
+                        id = UUID.randomUUID().toString(),
+                        targetItemId = idMap[link.targetItemId] ?: link.targetItemId
+                    )
+                }.toMutableList()
+
+            duplicate.contentLinks = remapLinks(duplicate.contentLinks)
+            duplicate.contentImages = duplicate.contentImages.map { image ->
+                image.copy(
+                    id = UUID.randomUUID().toString(),
+                    fileName = attachmentNameMap[image.fileName] ?: image.fileName
+                )
+            }.toMutableList()
+            duplicate.contentFiles = duplicate.contentFiles.map { attachment ->
+                attachment.copy(
+                    id = UUID.randomUUID().toString(),
+                    fileName = attachmentNameMap[attachment.fileName] ?: attachment.fileName
+                )
+            }.toMutableList()
+
+            fun remapNode(node: Node) {
+                node.contentLinks = remapLinks(node.contentLinks)
+                node.contentImages = node.contentImages.map { image ->
+                    image.copy(
+                        id = UUID.randomUUID().toString(),
+                        fileName = attachmentNameMap[image.fileName] ?: image.fileName
+                    )
+                }.toMutableList()
+                node.contentFiles = node.contentFiles.map { attachment ->
+                    attachment.copy(
+                        id = UUID.randomUUID().toString(),
+                        fileName = attachmentNameMap[attachment.fileName] ?: attachment.fileName
+                    )
+                }.toMutableList()
+                node.nodes.forEach { remapNode(it) }
+            }
+            duplicate.nodes.forEach { remapNode(it) }
+
+            val now = System.currentTimeMillis()
+            duplicate.title = duplicate.title + " (Copy)"
+            duplicate.isMarked = false
+            duplicate.lastOpenedAt = 0L
+            duplicate.lastEditedAt = now
+
+            val duplicatedRelationships = relationships
+                .filter { idMap.containsKey(it.sourceItemId) || idMap.containsKey(it.targetItemId) }
+                .map { relationship ->
+                    relationship.copy(
+                        id = UUID.randomUUID().toString(),
+                        sourceItemId = idMap[relationship.sourceItemId] ?: relationship.sourceItemId,
+                        targetItemId = idMap[relationship.targetItemId] ?: relationship.targetItemId
+                    )
+                }
+
+            if (sourceNode == null) {
+                packages = packages + duplicate
+            } else {
+                val duplicateNode = Node(
+                    id = duplicate.id,
+                    title = duplicate.title,
+                    nodes = duplicate.nodes,
+                    isMarked = duplicate.isMarked,
+                    lastOpenedAt = duplicate.lastOpenedAt,
+                    lastEditedAt = duplicate.lastEditedAt,
+                    subtitle = duplicate.subtitle,
+                    content = duplicate.content,
+                    customFields = duplicate.customFields,
+                    contentLinks = duplicate.contentLinks,
+                    contentFormats = duplicate.contentFormats,
+                    contentImages = duplicate.contentImages,
+                    contentFiles = duplicate.contentFiles
+                )
+                val siblings = if (currentPath.size <= 1) {
+                    owner.nodes
+                } else {
+                    currentPath[currentPath.lastIndex - 1].nodes
+                }
+                siblings.add(duplicateNode)
+                packages = packages.toList()
+            }
+            relationships = relationships + duplicatedRelationships
+            saveData(markAsEdited = false)
+            saveRelationships()
+            Toast.makeText(context, "Created \"" + duplicate.title + "\"", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            createdAttachmentFiles.forEach { it.delete() }
+            Toast.makeText(
+                context,
+                e.message ?: "Could not duplicate item",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     fun savePendingContentLink(targetItemId: String) {
         val sourceItemId = pendingContentLinkItemId ?: return
         val phrase = pendingContentLinkPhrase
@@ -2632,6 +2798,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 .ifBlank { "item" }
                             exportItemLauncher.launch("$safeName.knowledge-item.zip")
                         }) { Text("Export") }
+                        TextButton(onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
                         TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
                             Text("Home", fontWeight = FontWeight.Bold)
                         }
