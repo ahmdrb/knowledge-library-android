@@ -1151,6 +1151,7 @@ data class Node(
 data class LibraryPackage(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
+    var isMarked: Boolean = false,
     var nodes: MutableList<Node> = mutableListOf(),
     var subtitle: String = "",
     var content: String = "",
@@ -1164,6 +1165,7 @@ data class LibraryPackage(
         val obj = JSONObject()
             .put("id", id)
             .put("title", title)
+            .put("isMarked", isMarked)
             .put("subtitle", subtitle)
             .put("content", content)
         val arr = JSONArray()
@@ -1214,6 +1216,7 @@ data class LibraryPackage(
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
+                isMarked = obj.optBoolean("isMarked", false),
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
@@ -1282,7 +1285,8 @@ data class SearchResult(
     val pkg: LibraryPackage,
     val ancestorIds: List<String>,
     val pathNames: List<String>,
-    val matchingAttachments: List<String> = emptyList()
+    val matchingAttachments: List<String> = emptyList(),
+    val isStarred: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
@@ -1405,6 +1409,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     var searchQuery by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf("all") }
+    var showStarredOnly by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
@@ -1429,7 +1434,44 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showPasteDialog by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
 
-    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+    val starredResults = remember(packages, searchFilterPkgId) {
+        val results = mutableListOf<SearchResult>()
+        packages.forEach { pkg ->
+            if (pkg.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
+                results.add(
+                    SearchResult(
+                        itemId = pkg.id,
+                        title = pkg.title,
+                        pkg = pkg,
+                        ancestorIds = emptyList(),
+                        pathNames = listOf(pkg.title),
+                        isStarred = true
+                    )
+                )
+            }
+            fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    if (node.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
+                        results.add(
+                            SearchResult(
+                                itemId = node.id,
+                                title = node.title,
+                                pkg = pkg,
+                                ancestorIds = ancestors,
+                                pathNames = parentNames,
+                                isStarred = true
+                            )
+                        )
+                    }
+                    traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                }
+            }
+            traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        results
+    }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId, showStarredOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -1483,7 +1525,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pkg = pkg,
                                 ancestorIds = ancestors,
                                 pathNames = pathNames,
-                                matchingAttachments = matchingAttachments
+                                matchingAttachments = matchingAttachments,
+                                isStarred = node.isMarked
                             )
                         )
                     }
@@ -1507,13 +1550,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             pkg = pkg,
                             ancestorIds = emptyList(),
                             pathNames = listOf(pkg.title),
-                            matchingAttachments = rootAttachments
+                            matchingAttachments = rootAttachments,
+                            isStarred = pkg.isMarked
                         )
                     )
                 }
                 traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title))
             }
-            results
+            if (showStarredOnly) results.filter { it.isStarred } else results
         }
     }
 
@@ -1546,7 +1590,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentLinks = pkg.contentLinks.toMutableList(),
             contentFormats = pkg.contentFormats.toMutableList(),
             contentImages = pkg.contentImages.toMutableList(),
-            contentFiles = pkg.contentFiles.toMutableList()
+            contentFiles = pkg.contentFiles.toMutableList(),
+            isMarked = pkg.isMarked
         )
     }
 
@@ -2351,9 +2396,22 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly,
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false },
+                            label = { Text("All") }
+                        )
                         FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
-                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
+                        FilterChip(
+                            selected = searchScope == "concepts" && !showStarredOnly,
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false },
+                            label = { Text("Items") }
+                        )
+                        FilterChip(
+                            selected = showStarredOnly,
+                            onClick = { showStarredOnly = !showStarredOnly; searchScope = "all" },
+                            label = { Text("★ Starred") }
+                        )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
                 }
@@ -2396,22 +2454,78 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
+                } else if (showStarredOnly) {
+                    if (starredResults.isEmpty()) {
+                        Text(
+                            "No starred items yet. In Edit Mode, tap the star beside an item to save it here.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(starredResults, key = { it.itemId }) { result ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectedPkgId = result.pkg.id
+                                        currentPathIds = if (result.itemId == result.pkg.id) emptyList()
+                                            else result.ancestorIds + result.itemId
+                                        showStarredOnly = false
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                result.pathNames.joinToString(" > "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Text("★", color = MaterialTheme.colorScheme.tertiary, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else {
                     val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(filteredPackages) { pkg ->
                                 Column(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
-                                            .padding(vertical = 16.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                        if (pkg.subtitle.isNotBlank()) {
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                                .padding(vertical = 16.dp)
+                                        ) {
+                                            Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            if (pkg.subtitle.isNotBlank()) {
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        if (isEditMode) {
+                                            IconButton(onClick = {
+                                                pkg.isMarked = !pkg.isMarked
+                                                saveData()
+                                            }) {
+                                                Text(
+                                                    if (pkg.isMarked) "★" else "☆",
+                                                    color = if (pkg.isMarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                                                    fontSize = 20.sp
+                                                )
+                                            }
+                                        } else if (pkg.isMarked) {
+                                            Text("★", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 12.dp))
                                         }
                                     }
                                     Divider(color = MaterialTheme.colorScheme.surfaceVariant)
