@@ -1421,13 +1421,49 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
                 val pageContent = pageNode?.content ?: selectedPkg!!.content
                 val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
                 // Compose-owned drafts hold focus/cursor position while the model is autosaved.
                 var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageContentEditor by remember(pageKey) { mutableStateOf(TextFieldValue(pageContent)) }
                 var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
+                    if (phrase.isBlank() || targetId == currentPageItemId) return
+                    val link = ContentLink(phrase = phrase, targetItemId = targetId, occurrence = occurrence)
+                    val updated = (pageContentLinks.filterNot {
+                        it.phrase == phrase && it.occurrence == occurrence
+                    } + link).toMutableList()
+                    if (pageNode != null) pageNode.contentLinks = updated
+                    else selectedPkg!!.contentLinks = updated
+                    saveData()
+                }
+
+                val selectionStart = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectionEnd = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectedPhrase = if (selectionEnd > selectionStart && selectionEnd <= pageContentEditor.text.length) {
+                    pageContentEditor.text.substring(selectionStart, selectionEnd).trim()
+                } else ""
+                val matchingItemsForSelection = if (selectedPhrase.isBlank()) emptyList() else {
+                    itemReferences.filter {
+                        it.id != currentPageItemId && it.title.equals(selectedPhrase, ignoreCase = true)
+                    }
+                }
+
+                fun openLinkPickerForSelection() {
+                    if (selectedPhrase.isBlank()) return
+                    pendingContentLinkItemId = currentPageItemId
+                    pendingContentLinkPhrase = selectedPhrase
+                    pendingContentLinkOccurrence = countPhraseOccurrencesBefore(
+                        pageContentEditor.text, selectedPhrase, selectionStart
+                    )
+                    contentLinkSearch = ""
+                    showContentLinkPicker = true
+                }
 
                 fun persistPageFields() {
                     val updated = pageFieldsDraft
@@ -1501,10 +1537,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
                                     OutlinedTextField(
-                                        value = pageContentDraft,
+                                        value = pageContentEditor,
                                         onValueChange = {
-                                            pageContentDraft = it
-                                            if (pageNode != null) pageNode.content = it else selectedPkg!!.content = it
+                                            pageContentEditor = it
+                                            pageContentDraft = it.text
+                                            if (pageNode != null) pageNode.content = it.text else selectedPkg!!.content = it.text
                                             saveData()
                                         },
                                         label = { Text("Main content") },
@@ -1513,6 +1550,60 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         minLines = 7,
                                         shape = RoundedCornerShape(0.dp)
                                     )
+                                    if (selectedPhrase.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            TextButton(onClick = { openLinkPickerForSelection() }) {
+                                                Text("Link selected text")
+                                            }
+                                            matchingItemsForSelection.forEach { match ->
+                                                TextButton(onClick = {
+                                                    val occurrence = countPhraseOccurrencesBefore(
+                                                        pageContentEditor.text, selectedPhrase, selectionStart
+                                                    )
+                                                    addPageContentLink(match.id, selectedPhrase, occurrence)
+                                                    pageContentEditor = pageContentEditor.copy(selection = TextRange.Zero)
+                                                }) {
+                                                    Text("Link to ${match.title}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pageContentLinks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Linked phrases",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        pageContentLinks.forEach { link ->
+                                            val destination = itemReferences.firstOrNull { it.id == link.targetItemId }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${link.phrase} → ${destination?.title ?: "Unavailable item"}",
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = {
+                                                    pendingContentLinkItemId = currentPageItemId
+                                                    pendingContentLinkPhrase = link.phrase
+                                                    pendingContentLinkOccurrence = link.occurrence
+                                                    contentLinkSearch = ""
+                                                    showContentLinkPicker = true
+                                                }) { Text("Change") }
+                                                TextButton(onClick = {
+                                                    val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
+                                                    if (pageNode != null) pageNode.contentLinks = updated
+                                                    else selectedPkg!!.contentLinks = updated
+                                                    saveData()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
@@ -1521,10 +1612,22 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        Text(
-                                            pageContentDraft,
-                                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks)
+                                        ClickableText(
+                                            text = linkedContent,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                lineHeight = 25.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            onClick = { offset ->
+                                                linkedContent.getStringAnnotations(
+                                                    tag = "linked-item",
+                                                    start = offset,
+                                                    end = offset
+                                                ).firstOrNull()?.let { annotation ->
+                                                    itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -1801,6 +1904,64 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Delete permanently") }
             },
             dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showContentLinkPicker) {
+        val sourceItemId = pendingContentLinkItemId
+        val filteredLinkTargets = itemReferences.filter { reference ->
+            reference.id != sourceItemId &&
+                (contentLinkSearch.isBlank() ||
+                    reference.title.contains(contentLinkSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(contentLinkSearch, ignoreCase = true))
+        }.take(50)
+        AlertDialog(
+            onDismissRequest = { showContentLinkPicker = false },
+            title = { Text("Link selected text") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "\"${pendingContentLinkPhrase}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = contentLinkSearch,
+                        onValueChange = { contentLinkSearch = it },
+                        label = { Text("Find destination item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredLinkTargets.forEach { reference ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { savePendingContentLink(reference.id) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(reference.title, fontWeight = FontWeight.Medium)
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
         )
     }
 
