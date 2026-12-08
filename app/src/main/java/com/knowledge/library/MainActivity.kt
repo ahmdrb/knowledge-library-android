@@ -1758,6 +1758,32 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     )
                 }
 
+                fun insertMathBlock(inline: Boolean) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val formula = if (inline) "x^2" else "\\frac{a}{b}"
+                    val snippet = if (inline) "\$" + formula + "\$" else "\$\$\n" + formula + "\n\$\$\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, snippet)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val expressionStart = start + if (inline) 1 else 3
+                    val expressionEnd = expressionStart + formula.length
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(expressionStart.coerceAtMost(updatedText.length), expressionEnd.coerceAtMost(updatedText.length))
+                    )
+                }
+
                 fun applyBulletList() {
                     val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
                     val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
@@ -1923,8 +1949,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         minLines = 7,
                                         shape = RoundedCornerShape(0.dp)
                                     )
-                                    TextButton(onClick = { insertMarkdownTable() }) {
-                                        Text("Insert table")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Start
+                                    ) {
+                                        TextButton(onClick = { insertMarkdownTable() }) { Text("Insert table") }
+                                        TextButton(onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
+                                        TextButton(onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
                                     }
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
