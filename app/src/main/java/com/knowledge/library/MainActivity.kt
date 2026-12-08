@@ -1520,6 +1520,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showArchivedOnly by remember { mutableStateOf(false) }
     var showTrashOnly by remember { mutableStateOf(false) }
     var trashDeleteTargetId by remember { mutableStateOf<String?>(null) }
+    var showEmptyTrashDialog by remember { mutableStateOf(false) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
     var showTagBrowserDialog by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
@@ -3706,7 +3707,23 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${deletedResults.size} deleted ${if (deletedResults.size == 1) "item" else "items"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { showEmptyTrashDialog = true }) {
+                                    Text("Empty Trash", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(visibleTrash, key = { it.itemId }) { result ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Row(
@@ -3757,6 +3774,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -4890,6 +4908,41 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             }
         }
+    }
+
+    if (showEmptyTrashDialog) {
+        val itemCount = deletedResults.size
+        AlertDialog(
+            onDismissRequest = { showEmptyTrashDialog = false },
+            title = { Text("Empty Trash?") },
+            text = {
+                Text(
+                    "Permanently delete all $itemCount deleted ${if (itemCount == 1) "item" else "items"} and their nested items? Attachments used by other items will be kept. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val idsToDelete = deletedResults.map { it.itemId }
+                        var deletedCount = 0
+                        idsToDelete.forEach { id ->
+                            if (permanentlyDeleteItem(id)) deletedCount++
+                        }
+                        showEmptyTrashDialog = false
+                        searchQuery = ""
+                        Toast.makeText(
+                            context,
+                            if (deletedCount > 0) "Trash emptied" else "Trash is already empty",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Empty Trash") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyTrashDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (trashDeleteTargetId != null) {
