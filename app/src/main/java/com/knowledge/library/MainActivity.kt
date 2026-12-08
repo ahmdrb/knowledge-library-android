@@ -519,6 +519,8254 @@ data class MarkdownTableBlock(
     val rows: List<List<String>>
 )
 
+data class MathDisplayBlock(
+    val start: Int,
+    val end: Int,
+    val formula: String
+)
+
+data class RichDisplayBlock(
+    val start: Int,
+    val end: Int,
+    val tableRows: List<List<String>>? = null,
+    val formula: String? = null
+)
+
+data class InlineMathBlock(
+    val start: Int,
+    val end: Int,
+    val formula: String
+)
+
+fun parseDisplayMathBlocks(text: String): List<MathDisplayBlock> {
+    val blocks = mutableListOf<MathDisplayBlock>()
+    var searchFrom = 0
+    while (searchFrom < text.length) {
+        val open = text.indexOf("$", searchFrom)
+        if (open < 0) break
+        val lineStart = text.lastIndexOf('\n', (open - 1).coerceAtLeast(0)) + 1
+        if (text.substring(lineStart, open).isNotBlank()) {
+            searchFrom = open + 2
+            continue
+        }
+        val close = text.indexOf("$", open + 2)
+        if (close < 0) break
+        val formula = text.substring(open + 2, close).trim()
+        var end = close + 2
+        if (end < text.length && text[end] == '\r') end++
+        if (end < text.length && text[end] == '\n') end++
+        blocks.add(MathDisplayBlock(open, end, formula))
+        searchFrom = end
+    }
+    return blocks
+}
+
+fun parseInlineMathBlocks(text: String, start: Int, end: Int): List<InlineMathBlock> {
+    val blocks = mutableListOf<InlineMathBlock>()
+    var cursor = start.coerceIn(0, text.length)
+    val limit = end.coerceIn(cursor, text.length)
+    while (cursor < limit) {
+        val open = text.indexOf('
+
+fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
+    val lines = text.split('\n')
+    val offsets = IntArray(lines.size)
+    for (i in 1 until lines.size) offsets[i] = offsets[i - 1] + lines[i - 1].length + 1
+
+    fun cells(line: String): List<String>? {
+        val trimmed = line.trim()
+        if (trimmed.count { it == '|' } < 2) return null
+        return trimmed.removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    }
+
+    fun isSeparator(line: String): Boolean {
+        val row = cells(line) ?: return false
+        return row.isNotEmpty() && row.all { it.matches(Regex(":?-{3,}:?")) }
+    }
+
+    val tables = mutableListOf<MarkdownTableBlock>()
+    var i = 0
+    while (i < lines.size - 1) {
+        val header = cells(lines[i])
+        if (header == null || !isSeparator(lines[i + 1])) {
+            i++
+            continue
+        }
+        val rows = mutableListOf(header)
+        var j = i + 2
+        while (j < lines.size) {
+            val row = cells(lines[j]) ?: break
+            if (isSeparator(lines[j])) break
+            rows.add(row)
+            j++
+        }
+        val last = (j - 1).coerceAtLeast(i + 1)
+        var end = offsets[last] + lines[last].length
+        if (end < text.length && text[end] == '\n') end++
+        tables.add(MarkdownTableBlock(offsets[i], end, rows))
+        i = j
+    }
+    return tables
+}
+
+data class ContentFormatRange(
+    val start: Int,
+    val end: Int,
+    val format: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("start", start)
+        .put("end", end)
+        .put("format", format)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFormatRange(
+            start = obj.optInt("start", 0),
+            end = obj.optInt("end", 0),
+            format = obj.optString("format", "bold")
+        )
+    }
+}
+
+fun adjustFormatRangesForTextChange(
+    ranges: List<ContentFormatRange>,
+    oldText: String,
+    newText: String
+): List<ContentFormatRange> {
+    if (oldText == newText) return ranges
+    var prefix = 0
+    while (prefix < oldText.length && prefix < newText.length && oldText[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) suffix++
+    val oldEnd = oldText.length - suffix
+    val newEnd = newText.length - suffix
+    val delta = newText.length - oldText.length
+
+    return ranges.mapNotNull { range ->
+        when {
+            range.end <= prefix -> range
+            range.start >= oldEnd -> range.copy(start = range.start + delta, end = range.end + delta)
+            range.start <= prefix && range.end >= oldEnd ->
+                range.copy(end = (range.end + delta).coerceAtLeast(range.start + 1))
+            range.start < prefix ->
+                range.copy(end = prefix).takeIf { it.start < it.end }
+            range.end > oldEnd ->
+                range.copy(start = newEnd, end = range.end + delta).takeIf { it.start < it.end }
+            else -> null
+        }
+    }.filter { it.start >= 0 && it.end <= newText.length && it.start < it.end }
+}
+
+data class Node(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var isMarked: Boolean = false,
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("isMarked", isMarked)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Node {
+            val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
+            val childNodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return Node(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled"),
+                nodes = childNodes,
+                isMarked = obj.optBoolean("isMarked", false),
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class LibraryPackage(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): LibraryPackage {
+            val arr = obj.optJSONArray("nodes") ?: JSONArray()
+            val nodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return LibraryPackage(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled Item"),
+                nodes = nodes,
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class ItemRelationship(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceItemId: String,
+    val targetItemId: String,
+    var label: String,
+    var description: String = "",
+    var isDirectional: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sourceItemId", sourceItemId)
+        .put("targetItemId", targetItemId)
+        .put("label", label)
+        .put("description", description)
+        .put("isDirectional", isDirectional)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemRelationship(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            sourceItemId = obj.optString("sourceItemId", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            label = obj.optString("label", "Related to"),
+            description = obj.optString("description", ""),
+            isDirectional = obj.optBoolean("isDirectional", true)
+        )
+    }
+}
+
+data class ItemReference(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val nodePathIds: List<String>,
+    val breadcrumb: String
+)
+
+data class Workspace(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+    companion object {
+        fun fromJson(obj: JSONObject) = Workspace(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Workspace")
+        )
+    }
+}
+
+data class SearchResult(
+    val node: Node,
+    val pkg: LibraryPackage,
+    val ancestorIds: List<String>,
+    val pathNames: List<String>
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("knowledge-library-native", 0)
+        setContent {
+            var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            val carbonLight = lightColorScheme(
+                primary = Color(0xFF0F62FE), onPrimary = Color.White,
+                primaryContainer = Color(0xFFD0E2FF), onPrimaryContainer = Color(0xFF001D6C),
+                secondary = Color(0xFF393939), onSecondary = Color.White,
+                background = Color(0xFFF4F4F4), onBackground = Color(0xFF161616),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF161616),
+                surfaceVariant = Color(0xFFE0E0E0), onSurfaceVariant = Color(0xFF525252),
+                outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
+            )
+            val carbonDark = darkColorScheme(
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
+                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
+                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
+                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
+                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
+                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
+                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+            )
+            val carbonShapes = Shapes(
+                small = RoundedCornerShape(0.dp),
+                medium = RoundedCornerShape(0.dp),
+                large = RoundedCornerShape(0.dp)
+            )
+            MaterialTheme(
+                colorScheme = if (isDarkMode) carbonDark else carbonLight,
+                shapes = carbonShapes
+            ) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val prefs = context.getSharedPreferences("knowledge-library-native", 0)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
+    var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceActions by remember { mutableStateOf(false) }
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var newWorkspaceName by remember { mutableStateOf("") }
+    var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
+    var renameWorkspaceName by remember { mutableStateOf("") }
+    var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
+    var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
+    var isEditMode by remember { mutableStateOf(false) }
+
+    var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var showRelationshipDialog by remember { mutableStateOf(false) }
+    var showContentLinkPicker by remember { mutableStateOf(false) }
+    var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
+    var pendingContentLinkPhrase by remember { mutableStateOf("") }
+    var pendingContentLinkOccurrence by remember { mutableStateOf(0) }
+    var contentLinkSearch by remember { mutableStateOf("") }
+    var editingRelationshipId by remember { mutableStateOf<String?>(null) }
+    var relationshipTargetSearch by remember { mutableStateOf("") }
+    var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipSourceIsCurrent by remember { mutableStateOf(true) }
+    var relationshipLabelDraft by remember { mutableStateOf("") }
+    var relationshipDescriptionDraft by remember { mutableStateOf("") }
+    var relationshipIsDirectional by remember { mutableStateOf(true) }
+    var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    
+    val selectedPkg = packages.find { it.id == selectedPkgId }
+    val currentPath = if (selectedPkg != null) {
+        val path = mutableListOf<Node>(); var currentNodes = selectedPkg.nodes
+        for (id in currentPathIds) {
+            val foundNode = currentNodes.find { it.id == id }
+            if (foundNode != null) { path.add(foundNode); currentNodes = foundNode.nodes } else break
+        }
+        path
+    } else emptyList()
+    
+    val nodesToDisplay: MutableList<Node> = if (selectedPkg != null) {
+        if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
+    } else mutableListOf()
+    
+    val itemReferences = remember(packages) {
+        val refs = mutableListOf<ItemReference>()
+        packages.forEach { pkg ->
+            refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
+            fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    val path = parentPath + node.id
+                    val names = parentNames + node.title
+                    refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
+                    addNested(node.nodes, path, names)
+                }
+            }
+            addNested(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        refs
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchScope by remember { mutableStateOf("all") }
+    var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var filterSearchQuery by remember { mutableStateOf("") }
+    
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+    
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
+    var transferNodePathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var transferSearchQuery by remember { mutableStateOf("") }
+
+    var showAddCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionTitle by remember { mutableStateOf("") }
+    var showHomeActionsMenu by remember { mutableStateOf(false) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var newNodeTitle by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameTargetId by remember { mutableStateOf<String?>(null) }
+    var isRenamingCollection by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
+                for (node in nodes) {
+                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
+                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        node.content.contains(searchQuery, ignoreCase = true) ||
+                        node.customFields.any { (key, value) ->
+                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
+                        }
+                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
+                }
+            }
+            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
+            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            results
+        }
+    }
+
+    BackHandler(enabled = selectedPkgId != null) {
+        if (currentPathIds.isNotEmpty()) currentPathIds = currentPathIds.dropLast(1)
+        else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
+    }
+
+    fun deepCopy(node: Node): Node = Node(
+        id = node.id,
+        title = node.title,
+        nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
+        isMarked = node.isMarked,
+        subtitle = node.subtitle,
+        content = node.content,
+        customFields = node.customFields.toMutableMap(),
+        contentLinks = node.contentLinks.toMutableList(),
+        contentFormats = node.contentFormats.toMutableList()
+    )
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
+        LibraryPackage(
+            id = pkg.id,
+            title = pkg.title,
+            nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
+            subtitle = pkg.subtitle,
+            content = pkg.content,
+            customFields = pkg.customFields.toMutableMap(),
+            contentLinks = pkg.contentLinks.toMutableList(),
+            contentFormats = pkg.contentFormats.toMutableList()
+        )
+    }
+
+    fun persistWorkspaces() {
+        val arr = JSONArray()
+        workspaces.forEach { arr.put(it.toJson()) }
+        prefs.edit()
+            .putString("workspaces", arr.toString())
+            .putString("active_workspace_id", activeWorkspaceId)
+            .apply()
+    }
+
+    fun loadData(workspaceId: String) {
+        try {
+            val key = "workspace_data_" + workspaceId
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
+            val list = mutableListOf<LibraryPackage>()
+            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            packages = list
+            val relationshipArray = JSONArray(
+                prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
+            )
+            relationships = (0 until relationshipArray.length()).mapNotNull { index ->
+                runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
+            }
+            refreshCounter++
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            packages = emptyList()
+        }
+    }
+
+    fun saveRelationships() {
+        val arr = JSONArray()
+        relationships.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
+        }
+    }
+
+    fun saveData() {
+        val arr = JSONArray()
+        packages.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
+        }
+        // Keep the same item objects alive while a TextField is being edited.
+        // Replacing each node here caused the active editor to lose its input state.
+        packages = packages.toList()
+        refreshCounter++
+    }
+
+    fun clearWorkspaceNavigation() {
+        selectedPkgId = null
+        currentPathIds = emptyList()
+        searchQuery = ""
+        searchFilterPkgId = null
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == activeWorkspaceId) return
+        activeWorkspaceId = workspaceId
+        persistWorkspaces()
+        loadData(workspaceId)
+        clearWorkspaceNavigation()
+    }
+
+    fun initializeWorkspaces() {
+        try {
+            val stored = prefs.getString("workspaces", null)
+            val loaded = mutableListOf<Workspace>()
+            if (!stored.isNullOrBlank()) {
+                val arr = JSONArray(stored)
+                for (i in 0 until arr.length()) loaded.add(Workspace.fromJson(arr.getJSONObject(i)))
+            }
+            if (loaded.isEmpty()) {
+                // Preserve the previous single-library installation during migration.
+                val initial = Workspace(name = "My Universe")
+                workspaces = listOf(initial)
+                activeWorkspaceId = initial.id
+                val legacyData = prefs.getString("data", "[]") ?: "[]"
+                prefs.edit().putString("workspace_data_" + initial.id, legacyData).apply()
+                persistWorkspaces()
+                loadData(initial.id)
+            } else {
+                workspaces = loaded
+                val savedId = prefs.getString("active_workspace_id", null)
+                val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
+                activeWorkspaceId = selected.id
+                persistWorkspaces()
+                loadData(selected.id)
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val initial = Workspace(name = "My Universe")
+            workspaces = listOf(initial)
+            activeWorkspaceId = initial.id
+            persistWorkspaces()
+            loadData(initial.id)
+        }
+    }
+
+    fun createWorkspace(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val created = Workspace(name = cleanName)
+        workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
+        activeWorkspaceId = created.id
+        prefs.edit()
+            .putString("workspace_data_" + created.id, "[]")
+            .putString("workspace_relationships_" + created.id, "[]")
+            .apply()
+        persistWorkspaces()
+        loadData(created.id)
+        clearWorkspaceNavigation()
+        newWorkspaceName = ""
+        showCreateWorkspaceDialog = false
+    }
+
+    fun renameActiveWorkspace(name: String) {
+        val cleanName = name.trim()
+        val currentId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        workspaces = workspaces.map { if (it.id == currentId) it.copy(name = cleanName) else it }
+            .sortedBy { it.name.lowercase() }
+        persistWorkspaces()
+        showRenameWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun deleteActiveWorkspace() {
+        val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        val current = workspaces.firstOrNull { it.id == targetId } ?: return
+        if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
+        prefs.edit()
+            .remove("workspace_data_" + current.id)
+            .remove("workspace_relationships_" + current.id)
+            .apply()
+        workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
+        if (activeWorkspaceId == current.id) {
+            val next = workspaces.first()
+            activeWorkspaceId = next.id
+            loadData(next.id)
+            clearWorkspaceNavigation()
+        }
+        persistWorkspaces()
+        deleteWorkspaceConfirmation = ""
+        showDeleteWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
+        for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
+        return false
+    }
+
+    fun findNode(nodes: List<Node>, targetId: String): Node? {
+        for (node in nodes) {
+            if (node.id == targetId) return node
+            val found = findNode(node.nodes, targetId)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun openItemReference(reference: ItemReference) {
+        selectedPkgId = reference.packageId
+        currentPathIds = reference.nodePathIds
+        searchQuery = ""
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun savePendingContentLink(targetItemId: String) {
+        val sourceItemId = pendingContentLinkItemId ?: return
+        val phrase = pendingContentLinkPhrase
+        if (sourceItemId == targetItemId || phrase.isBlank()) return
+        val newLink = ContentLink(
+            phrase = phrase,
+            targetItemId = targetItemId,
+            occurrence = pendingContentLinkOccurrence
+        )
+        val root = packages.firstOrNull { it.id == sourceItemId }
+        if (root != null) {
+            root.contentLinks = (root.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        } else {
+            val owner = packages.firstOrNull { findNode(it.nodes, sourceItemId) != null } ?: return
+            val node = findNode(owner.nodes, sourceItemId) ?: return
+            node.contentLinks = (node.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        }
+        saveData()
+        showContentLinkPicker = false
+        pendingContentLinkItemId = null
+        pendingContentLinkPhrase = ""
+        contentLinkSearch = ""
+    }
+
+    fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
+        editingRelationshipId = existing?.id
+        relationshipSourceIsCurrent = existing == null || existing.sourceItemId == currentItemId
+        relationshipTargetId = existing?.let {
+            if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
+        }
+        relationshipTargetSearch = relationshipTargetId?.let { target ->
+            itemReferences.firstOrNull { it.id == target }?.title
+        } ?: ""
+        relationshipLabelDraft = existing?.label ?: ""
+        relationshipDescriptionDraft = existing?.description ?: ""
+        relationshipIsDirectional = existing?.isDirectional ?: true
+        showRelationshipDialog = true
+    }
+
+    fun saveRelationship(currentItemId: String) {
+        val targetId = relationshipTargetId ?: return
+        val cleanLabel = relationshipLabelDraft.trim()
+        if (cleanLabel.isEmpty() || targetId == currentItemId) return
+        val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val sourceId = if (relationshipSourceIsCurrent) currentItemId else targetId
+        val destinationId = if (relationshipSourceIsCurrent) targetId else currentItemId
+        val updated = if (existing != null) {
+            relationships.map { relationship ->
+                if (relationship.id == existing.id) {
+                    relationship.copy(
+                        sourceItemId = sourceId,
+                        targetItemId = destinationId,
+                        label = cleanLabel,
+                        description = relationshipDescriptionDraft.trim(),
+                        isDirectional = relationshipIsDirectional
+                    )
+                } else relationship
+            }
+        } else {
+            relationships + ItemRelationship(
+                sourceItemId = sourceId,
+                targetItemId = destinationId,
+                label = cleanLabel,
+                description = relationshipDescriptionDraft.trim(),
+                isDirectional = relationshipIsDirectional
+            )
+        }
+        relationships = updated
+        saveRelationships()
+        showRelationshipDialog = false
+        editingRelationshipId = null
+        relationshipTargetSearch = ""
+        relationshipTargetId = null
+        relationshipLabelDraft = ""
+        relationshipDescriptionDraft = ""
+        relationshipIsDirectional = true
+        relationshipSourceIsCurrent = true
+    }
+
+    fun parseAndImport(text: String) {
+        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
+        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val stack = mutableListOf<Pair<Int, Node>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
+            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val newNode = Node(title = title)
+            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
+            stack.add(Pair(indent, newNode))
+        }
+        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(Unit) { initializeWorkspaces() }
+
+    val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
+                val list = mutableListOf<LibraryPackage>()
+                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
+                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
+                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
+                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { e.printStackTrace() }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Box {
+                        TextButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
+                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
+                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                switchWorkspace(workspace.id)
+                                            },
+                                            onLongClick = {
+                                                if (isEditMode) {
+                                                    showWorkspaceMenu = false
+                                                    workspaceActionTargetId = workspace.id
+                                                    showWorkspaceActions = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        workspace.name,
+                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            if (isEditMode) {
+                                Divider()
+                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
+                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        val enteringEditMode = !isEditMode
+                        isEditMode = enteringEditMode
+                        if (!enteringEditMode) {
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            showHomeActionsMenu = false
+                            showAddCollectionDialog = false
+                            showAddNodeDialog = false
+                            showPasteDialog = false
+                        }
+                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                    if (selectedPkgId != null) {
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                BottomAppBar {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedNodeIds.size == 1) {
+                                TextButton(onClick = {
+                                    val targetId = selectedNodeIds.first()
+                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
+                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
+                            }
+                            TextButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
+                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
+                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
+                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    if (selectedPkgId == null || selectedPkg == null) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = if (selectedPkgId == null || selectedPkg == null) 16.dp else 0.dp)
+        ) {
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.height(16.dp))
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            enabled = isEditMode,
+                            onClick = { if (isEditMode) showAddCollectionDialog = true }
+                        ) { Text("New item") }
+                        Box {
+                            IconButton(onClick = { showHomeActionsMenu = true }) {
+                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeActionsMenu,
+                                onDismissRequest = { showHomeActionsMenu = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    showPasteDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
+                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                Divider()
+                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    importLauncher.launch(arrayOf("application/json"))
+                                })
+                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    exportLauncher.launch("library-backup.json")
+                                })
+                            }
+                        }
+                    }
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
+                    }
+                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                if (searchQuery.isNotBlank()) {
+                    if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(searchResults) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
+                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredPackages) { pkg ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                            .padding(vertical = 16.dp)
+                                    ) {
+                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (pkg.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (currentPath.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            "‹ Up",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp),
+                            maxLines = 1
+                        )
+                        Text(
+                            selectedPkg!!.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentPath.dropLast(1).forEachIndexed { index, node ->
+                            Text(" / ", color = MaterialTheme.colorScheme.outline, fontSize = 13.sp)
+                            Text(
+                                node.title,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+
+                val pageNode = currentPath.lastOrNull()
+                val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
+                val pageTitle = pageNode?.title ?: selectedPkg!!.title
+                val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
+                val pageContent = pageNode?.content ?: selectedPkg!!.content
+                val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
+                val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
+                val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
+
+                // Compose-owned drafts hold focus/cursor position while the model is autosaved.
+                var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
+                var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
+                var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
+                var pageContentEditor by remember(pageKey) {
+                    mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
+                }
+                var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageContentFormats() {
+                    if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
+                    else selectedPkg!!.contentFormats = pageContentFormatsDraft.toMutableList()
+                    saveData()
+                }
+
+                fun applyPageFormat(format: String) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select text to format.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val alreadyApplied = pageContentFormatsDraft.any {
+                        it.start == start && it.end == end && it.format == format
+                    }
+                    pageContentFormatsDraft = if (alreadyApplied) {
+                        pageContentFormatsDraft.filterNot { it.start == start && it.end == end && it.format == format }
+                    } else {
+                        pageContentFormatsDraft + ContentFormatRange(start, end, format)
+                    }
+                    persistPageContentFormats()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft),
+                        TextRange(start, end)
+                    )
+                }
+
+                fun insertMarkdownTable() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val template = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, template)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val cursor = (start + template.length).coerceAtMost(updatedText.length)
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(cursor)
+                    )
+                }
+
+                fun applyBulletList() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select one or more lines first.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val text = pageContentEditor.text
+                    val blockStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+                    val foundEnd = text.indexOf('\n', end)
+                    val blockEnd = if (foundEnd < 0) text.length else foundEnd
+                    val block = text.substring(blockStart, blockEnd)
+                    val bulletBlock = block.lines().joinToString("\n") { line ->
+                        if (line.startsWith("• ")) line else "• $line"
+                    }
+                    val updatedText = text.replaceRange(blockStart, blockEnd, bulletBlock)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, text, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(blockStart, (blockStart + bulletBlock.length).coerceAtMost(updatedText.length))
+                    )
+                }
+
+                fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
+                    if (phrase.isBlank() || targetId == currentPageItemId) return
+                    val link = ContentLink(phrase = phrase, targetItemId = targetId, occurrence = occurrence)
+                    val updated = (pageContentLinks.filterNot {
+                        it.phrase == phrase && it.occurrence == occurrence
+                    } + link).toMutableList()
+                    if (pageNode != null) pageNode.contentLinks = updated
+                    else selectedPkg!!.contentLinks = updated
+                    saveData()
+                }
+
+                val selectionStart = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectionEnd = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectedPhrase = if (selectionEnd > selectionStart && selectionEnd <= pageContentEditor.text.length) {
+                    pageContentEditor.text.substring(selectionStart, selectionEnd).trim()
+                } else ""
+                val matchingItemsForSelection = if (selectedPhrase.isBlank()) emptyList() else {
+                    itemReferences.filter {
+                        it.id != currentPageItemId && it.title.equals(selectedPhrase, ignoreCase = true)
+                    }
+                }
+
+                fun openLinkPickerForSelection() {
+                    if (selectedPhrase.isBlank()) return
+                    pendingContentLinkItemId = currentPageItemId
+                    pendingContentLinkPhrase = selectedPhrase
+                    pendingContentLinkOccurrence = countPhraseOccurrencesBefore(
+                        pageContentEditor.text, selectedPhrase, selectionStart
+                    )
+                    contentLinkSearch = ""
+                    showContentLinkPicker = true
+                }
+
+                fun persistPageFields() {
+                    val updated = pageFieldsDraft
+                        .filter { it.first.isNotBlank() }
+                        .toMap()
+                        .toMutableMap()
+                    if (pageNode != null) pageNode.customFields = updated
+                    else selectedPkg!!.customFields = updated
+                    saveData()
+                }
+
+                LazyColumn(state = listState) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 28.dp, bottom = 18.dp)
+                        ) {
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageTitleDraft,
+                                    onValueChange = {
+                                        pageTitleDraft = it
+                                        if (pageNode != null) pageNode.title = it else selectedPkg!!.title = it
+                                        saveData()
+                                    },
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                            } else {
+                                Text(
+                                    pageTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (isEditMode || pageSubtitleDraft.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageSubtitleDraft,
+                                        onValueChange = {
+                                            pageSubtitleDraft = it
+                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                            saveData()
+                                        },
+                                        label = { Text("Subtitle") },
+                                        placeholder = { Text("Optional summary") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 1,
+                                        maxLines = 3,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        pageSubtitleDraft,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                                Spacer(Modifier.height(16.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageContentEditor,
+                                        onValueChange = {
+                                            val updatedFormats = adjustFormatRangesForTextChange(
+                                                pageContentFormatsDraft,
+                                                pageContentEditor.text,
+                                                it.text
+                                            )
+                                            pageContentDraft = it.text
+                                            pageContentFormatsDraft = updatedFormats
+                                            if (pageNode != null) {
+                                                pageNode.content = it.text
+                                                pageNode.contentFormats = updatedFormats.toMutableList()
+                                            } else {
+                                                selectedPkg!!.content = it.text
+                                                selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                                            }
+                                            pageContentEditor = it.copy(
+                                                annotatedString = buildLinkedContent(it.text, pageContentLinks, updatedFormats)
+                                            )
+                                            saveData()
+                                        },
+                                        label = { Text("Main content") },
+                                        placeholder = { Text("Write here") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 7,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                    TextButton(onClick = { insertMarkdownTable() }) {
+                                        Text("Insert table")
+                                    }
+                                    if (selectedPhrase.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TextButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            TextButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            TextButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            TextButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            TextButton(onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            TextButton(onClick = { applyBulletList() }) { Text("• List") }
+                                            TextButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
+                                            matchingItemsForSelection.forEach { match ->
+                                                TextButton(onClick = {
+                                                    val occurrence = countPhraseOccurrencesBefore(
+                                                        pageContentEditor.text, selectedPhrase, selectionStart
+                                                    )
+                                                    addPageContentLink(match.id, selectedPhrase, occurrence)
+                                                    pageContentEditor = pageContentEditor.copy(selection = TextRange.Zero)
+                                                }) {
+                                                    Text("Link to ${match.title}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pageContentLinks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Linked phrases",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        pageContentLinks.forEach { link ->
+                                            val destination = itemReferences.firstOrNull { it.id == link.targetItemId }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${link.phrase} → ${destination?.title ?: "Unavailable item"}",
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = {
+                                                    pendingContentLinkItemId = currentPageItemId
+                                                    pendingContentLinkPhrase = link.phrase
+                                                    pendingContentLinkOccurrence = link.occurrence
+                                                    contentLinkSearch = ""
+                                                    showContentLinkPicker = true
+                                                }) { Text("Change") }
+                                                TextButton(onClick = {
+                                                    val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
+                                                    if (pageNode != null) pageNode.contentLinks = updated
+                                                    else selectedPkg!!.contentLinks = updated
+                                                    saveData()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
+                                        val tables = parseMarkdownTables(pageContentDraft)
+                                        var contentCursor = 0
+                                        tables.forEach { table ->
+                                            if (table.start > contentCursor) {
+                                                val segment = linkedContent.subSequence(contentCursor, table.start)
+                                                ClickableText(
+                                                    text = segment,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 25.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    onClick = { offset ->
+                                                        segment.getStringAnnotations("linked-item", offset, offset)
+                                                            .firstOrNull()?.let { annotation ->
+                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                            }
+                                                    }
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                val columnCount = (table.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                                                table.rows.forEachIndexed { rowIndex, row ->
+                                                    Row {
+                                                        repeat(columnCount) { columnIndex ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 112.dp)
+                                                                    .weight(1f)
+                                                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                                                    .background(
+                                                                        if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                                                        else MaterialTheme.colorScheme.surface
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                            ) {
+                                                                Text(
+                                                                    row.getOrElse(columnIndex) { "" },
+                                                                    style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                                                    else MaterialTheme.typography.bodyMedium,
+                                                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            contentCursor = table.end
+                                        }
+                                        if (contentCursor < pageContentDraft.length) {
+                                            val segment = linkedContent.subSequence(contentCursor, pageContentDraft.length)
+                                            ClickableText(
+                                                text = segment,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    lineHeight = 25.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                onClick = { offset ->
+                                                    segment.getStringAnnotations("linked-item", offset, offset)
+                                                        .firstOrNull()?.let { annotation ->
+                                                            itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                        }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) {
+                                        TextButton(onClick = {
+                                            var number = pageFieldsDraft.size + 1
+                                            var fieldName = "Field $number"
+                                            while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
+                                                number++
+                                                fieldName = "Field $number"
+                                            }
+                                            pageFieldsDraft = pageFieldsDraft + (fieldName to "")
+                                            persistPageFields()
+                                        }) { Text("Add field") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                pageFieldsDraft.forEachIndexed { index, field ->
+                                    if (isEditMode) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                            OutlinedTextField(
+                                                value = field.first,
+                                                onValueChange = { newName ->
+                                                    if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
+                                                        Toast.makeText(context, "Field names must be unique.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = newName to it[index].second }
+                                                        persistPageFields()
+                                                    }
+                                                },
+                                                label = { Text("Field name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(0.dp)
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = field.second,
+                                                    onValueChange = { newValue ->
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
+                                                        persistPageFields()
+                                                    },
+                                                    label = { Text("Value") },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(0.dp)
+                                                )
+                                                TextButton(onClick = {
+                                                    pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
+                                                    persistPageFields()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    field.first,
+                                                    modifier = Modifier.weight(0.38f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    field.second,
+                                                    modifier = Modifier.weight(0.62f),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val pageRelationships = relationships.filter {
+                                it.sourceItemId == currentItemId || it.targetItemId == currentItemId
+                            }
+
+                            if (pageRelationships.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Relationships",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode) {
+                                        TextButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                            Text("Add")
+                                        }
+                                    }
+                                }
+                                pageRelationships.forEach { relationship ->
+                                    val isSource = relationship.sourceItemId == currentItemId
+                                    val otherItemId = if (isSource) relationship.targetItemId else relationship.sourceItemId
+                                    val otherItem = itemReferences.firstOrNull { it.id == otherItemId }
+                                    if (otherItem != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { openItemReference(otherItem) }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val relationshipText = when {
+                                                    !relationship.isDirectional -> "${relationship.label}  —  ${otherItem.title}"
+                                                    isSource -> "${relationship.label}  →  ${otherItem.title}"
+                                                    else -> "${otherItem.title}  →  ${relationship.label}  →  this item"
+                                                }
+                                                Text(
+                                                    relationshipText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (relationship.description.isNotBlank()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        relationship.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                TextButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(onClick = {
+                                                    relationships = relationships.filterNot { it.id == relationship.id }
+                                                    saveRelationships()
+                                                }) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            } else {
+                                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    }
+                                }
+                            }
+
+                            if (pageChildren.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "Items",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                } else {
+                                    currentPathIds = currentPathIds + node.id
+                                }
+                            },
+                            onMove = { from, to ->
+                                if (to in pageChildren.indices) {
+                                    val moved = pageChildren.removeAt(from)
+                                    pageChildren.add(to, moved)
+                                    saveData()
+                                }
+                            },
+                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspaceDialog = false },
+            title = { Text("New workspace") },
+            text = {
+                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showWorkspaceActions) {
+        val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
+        AlertDialog(
+            onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
+            title = { Text(targetWorkspace?.name ?: "Workspace") },
+            text = { Text("What would you like to do with this workspace?") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        renameWorkspaceName = targetWorkspace?.name ?: ""
+                        showWorkspaceActions = false
+                        showRenameWorkspaceDialog = true
+                    }) { Text("Rename") }
+                    TextButton(
+                        enabled = workspaces.size > 1,
+                        onClick = {
+                            deleteWorkspaceConfirmation = ""
+                            showWorkspaceActions = false
+                            showDeleteWorkspaceDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Delete") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRenameWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameWorkspaceDialog = false },
+            title = { Text("Rename workspace") },
+            text = {
+                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteWorkspaceDialog) {
+        val workspaceToDelete = activeWorkspace
+        AlertDialog(
+            onDismissRequest = { showDeleteWorkspaceDialog = false },
+            title = { Text("Delete workspace permanently?") },
+            text = {
+                Column {
+                    Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
+                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
+                    onClick = { deleteActiveWorkspace() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showContentLinkPicker) {
+        val sourceItemId = pendingContentLinkItemId
+        val filteredLinkTargets = itemReferences.filter { reference ->
+            reference.id != sourceItemId &&
+                (contentLinkSearch.isBlank() ||
+                    reference.title.contains(contentLinkSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(contentLinkSearch, ignoreCase = true))
+        }.take(50)
+        AlertDialog(
+            onDismissRequest = { showContentLinkPicker = false },
+            title = { Text("Link selected text") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "\"${pendingContentLinkPhrase}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = contentLinkSearch,
+                        onValueChange = { contentLinkSearch = it },
+                        label = { Text("Find destination item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredLinkTargets.forEach { reference ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { savePendingContentLink(reference.id) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(reference.title, fontWeight = FontWeight.Medium)
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRelationshipDialog) {
+        val filteredRelationshipTargets = itemReferences.filter { reference ->
+            reference.id != (currentPath.lastOrNull()?.id ?: selectedPkgId) &&
+                (relationshipTargetSearch.isBlank() ||
+                    reference.title.contains(relationshipTargetSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(relationshipTargetSearch, ignoreCase = true))
+        }.take(40)
+        val currentRelationshipItemId = currentPath.lastOrNull()?.id ?: selectedPkgId.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showRelationshipDialog = false; editingRelationshipId = null },
+            title = { Text(if (editingRelationshipId == null) "Add relationship" else "Edit relationship") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = relationshipTargetSearch,
+                        onValueChange = {
+                            relationshipTargetSearch = it
+                            relationshipTargetId = null
+                        },
+                        label = { Text("Find item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredRelationshipTargets.forEach { reference ->
+                            val selected = relationshipTargetId == reference.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        relationshipTargetId = reference.id
+                                        relationshipTargetSearch = reference.title
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    reference.title,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = relationshipLabelDraft,
+                        onValueChange = { relationshipLabelDraft = it },
+                        label = { Text("Relationship type") },
+                        placeholder = { Text("e.g. depends on, contains, influences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = relationshipDescriptionDraft,
+                        onValueChange = { relationshipDescriptionDraft = it },
+                        label = { Text("Description (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Directional", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = relationshipIsDirectional,
+                            onCheckedChange = { relationshipIsDirectional = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = relationshipTargetId != null &&
+                        relationshipTargetId != currentRelationshipItemId &&
+                        relationshipLabelDraft.isNotBlank(),
+                    onClick = { saveRelationship(currentRelationshipItemId) }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showFilterDialog) {
+        val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+    
+    if (showTransferDialog && selectedPkg != null) {
+        val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
+        val currentTargetPath = if (currentTargetPkg != null) {
+            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
+            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
+            p
+        } else emptyList()
+        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+
+        AlertDialog(
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    if (currentTargetPkg != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            TextButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = {
+                                val extracted = mutableListOf<Node>()
+                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
+                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                                }
+                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
+                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Transfer Here") }
+                        }
+                        Divider()
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        if (currentTargetPkg == null) {
+                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredPkgs) { pkg -> TextButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        } else {
+                            val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredNodes) { node -> TextButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        }
+                    }
+                }
+            }, confirmButton = {}, dismissButton = { TextButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            confirmButton = { TextButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddNodeDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddCollectionDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
+    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
+    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
+    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
+    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
+    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
+        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
+        }
+        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
+            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
+                if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    })
+                }
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+fun countNodes(nodes: List<Node>): Int {
+    var count = nodes.size
+    nodes.forEach { count += countNodes(it.nodes) }
+    return count
+}
+, cursor)
+        if (open < 0 || open >= limit) break
+        if (open + 1 < limit && text[open + 1] == '
+
+fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
+    val lines = text.split('\n')
+    val offsets = IntArray(lines.size)
+    for (i in 1 until lines.size) offsets[i] = offsets[i - 1] + lines[i - 1].length + 1
+
+    fun cells(line: String): List<String>? {
+        val trimmed = line.trim()
+        if (trimmed.count { it == '|' } < 2) return null
+        return trimmed.removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    }
+
+    fun isSeparator(line: String): Boolean {
+        val row = cells(line) ?: return false
+        return row.isNotEmpty() && row.all { it.matches(Regex(":?-{3,}:?")) }
+    }
+
+    val tables = mutableListOf<MarkdownTableBlock>()
+    var i = 0
+    while (i < lines.size - 1) {
+        val header = cells(lines[i])
+        if (header == null || !isSeparator(lines[i + 1])) {
+            i++
+            continue
+        }
+        val rows = mutableListOf(header)
+        var j = i + 2
+        while (j < lines.size) {
+            val row = cells(lines[j]) ?: break
+            if (isSeparator(lines[j])) break
+            rows.add(row)
+            j++
+        }
+        val last = (j - 1).coerceAtLeast(i + 1)
+        var end = offsets[last] + lines[last].length
+        if (end < text.length && text[end] == '\n') end++
+        tables.add(MarkdownTableBlock(offsets[i], end, rows))
+        i = j
+    }
+    return tables
+}
+
+data class ContentFormatRange(
+    val start: Int,
+    val end: Int,
+    val format: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("start", start)
+        .put("end", end)
+        .put("format", format)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFormatRange(
+            start = obj.optInt("start", 0),
+            end = obj.optInt("end", 0),
+            format = obj.optString("format", "bold")
+        )
+    }
+}
+
+fun adjustFormatRangesForTextChange(
+    ranges: List<ContentFormatRange>,
+    oldText: String,
+    newText: String
+): List<ContentFormatRange> {
+    if (oldText == newText) return ranges
+    var prefix = 0
+    while (prefix < oldText.length && prefix < newText.length && oldText[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) suffix++
+    val oldEnd = oldText.length - suffix
+    val newEnd = newText.length - suffix
+    val delta = newText.length - oldText.length
+
+    return ranges.mapNotNull { range ->
+        when {
+            range.end <= prefix -> range
+            range.start >= oldEnd -> range.copy(start = range.start + delta, end = range.end + delta)
+            range.start <= prefix && range.end >= oldEnd ->
+                range.copy(end = (range.end + delta).coerceAtLeast(range.start + 1))
+            range.start < prefix ->
+                range.copy(end = prefix).takeIf { it.start < it.end }
+            range.end > oldEnd ->
+                range.copy(start = newEnd, end = range.end + delta).takeIf { it.start < it.end }
+            else -> null
+        }
+    }.filter { it.start >= 0 && it.end <= newText.length && it.start < it.end }
+}
+
+data class Node(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var isMarked: Boolean = false,
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("isMarked", isMarked)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Node {
+            val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
+            val childNodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return Node(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled"),
+                nodes = childNodes,
+                isMarked = obj.optBoolean("isMarked", false),
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class LibraryPackage(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): LibraryPackage {
+            val arr = obj.optJSONArray("nodes") ?: JSONArray()
+            val nodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return LibraryPackage(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled Item"),
+                nodes = nodes,
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class ItemRelationship(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceItemId: String,
+    val targetItemId: String,
+    var label: String,
+    var description: String = "",
+    var isDirectional: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sourceItemId", sourceItemId)
+        .put("targetItemId", targetItemId)
+        .put("label", label)
+        .put("description", description)
+        .put("isDirectional", isDirectional)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemRelationship(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            sourceItemId = obj.optString("sourceItemId", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            label = obj.optString("label", "Related to"),
+            description = obj.optString("description", ""),
+            isDirectional = obj.optBoolean("isDirectional", true)
+        )
+    }
+}
+
+data class ItemReference(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val nodePathIds: List<String>,
+    val breadcrumb: String
+)
+
+data class Workspace(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+    companion object {
+        fun fromJson(obj: JSONObject) = Workspace(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Workspace")
+        )
+    }
+}
+
+data class SearchResult(
+    val node: Node,
+    val pkg: LibraryPackage,
+    val ancestorIds: List<String>,
+    val pathNames: List<String>
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("knowledge-library-native", 0)
+        setContent {
+            var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            val carbonLight = lightColorScheme(
+                primary = Color(0xFF0F62FE), onPrimary = Color.White,
+                primaryContainer = Color(0xFFD0E2FF), onPrimaryContainer = Color(0xFF001D6C),
+                secondary = Color(0xFF393939), onSecondary = Color.White,
+                background = Color(0xFFF4F4F4), onBackground = Color(0xFF161616),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF161616),
+                surfaceVariant = Color(0xFFE0E0E0), onSurfaceVariant = Color(0xFF525252),
+                outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
+            )
+            val carbonDark = darkColorScheme(
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
+                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
+                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
+                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
+                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
+                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
+                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+            )
+            val carbonShapes = Shapes(
+                small = RoundedCornerShape(0.dp),
+                medium = RoundedCornerShape(0.dp),
+                large = RoundedCornerShape(0.dp)
+            )
+            MaterialTheme(
+                colorScheme = if (isDarkMode) carbonDark else carbonLight,
+                shapes = carbonShapes
+            ) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val prefs = context.getSharedPreferences("knowledge-library-native", 0)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
+    var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceActions by remember { mutableStateOf(false) }
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var newWorkspaceName by remember { mutableStateOf("") }
+    var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
+    var renameWorkspaceName by remember { mutableStateOf("") }
+    var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
+    var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
+    var isEditMode by remember { mutableStateOf(false) }
+
+    var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var showRelationshipDialog by remember { mutableStateOf(false) }
+    var showContentLinkPicker by remember { mutableStateOf(false) }
+    var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
+    var pendingContentLinkPhrase by remember { mutableStateOf("") }
+    var pendingContentLinkOccurrence by remember { mutableStateOf(0) }
+    var contentLinkSearch by remember { mutableStateOf("") }
+    var editingRelationshipId by remember { mutableStateOf<String?>(null) }
+    var relationshipTargetSearch by remember { mutableStateOf("") }
+    var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipSourceIsCurrent by remember { mutableStateOf(true) }
+    var relationshipLabelDraft by remember { mutableStateOf("") }
+    var relationshipDescriptionDraft by remember { mutableStateOf("") }
+    var relationshipIsDirectional by remember { mutableStateOf(true) }
+    var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    
+    val selectedPkg = packages.find { it.id == selectedPkgId }
+    val currentPath = if (selectedPkg != null) {
+        val path = mutableListOf<Node>(); var currentNodes = selectedPkg.nodes
+        for (id in currentPathIds) {
+            val foundNode = currentNodes.find { it.id == id }
+            if (foundNode != null) { path.add(foundNode); currentNodes = foundNode.nodes } else break
+        }
+        path
+    } else emptyList()
+    
+    val nodesToDisplay: MutableList<Node> = if (selectedPkg != null) {
+        if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
+    } else mutableListOf()
+    
+    val itemReferences = remember(packages) {
+        val refs = mutableListOf<ItemReference>()
+        packages.forEach { pkg ->
+            refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
+            fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    val path = parentPath + node.id
+                    val names = parentNames + node.title
+                    refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
+                    addNested(node.nodes, path, names)
+                }
+            }
+            addNested(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        refs
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchScope by remember { mutableStateOf("all") }
+    var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var filterSearchQuery by remember { mutableStateOf("") }
+    
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+    
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
+    var transferNodePathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var transferSearchQuery by remember { mutableStateOf("") }
+
+    var showAddCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionTitle by remember { mutableStateOf("") }
+    var showHomeActionsMenu by remember { mutableStateOf(false) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var newNodeTitle by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameTargetId by remember { mutableStateOf<String?>(null) }
+    var isRenamingCollection by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
+                for (node in nodes) {
+                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
+                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        node.content.contains(searchQuery, ignoreCase = true) ||
+                        node.customFields.any { (key, value) ->
+                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
+                        }
+                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
+                }
+            }
+            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
+            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            results
+        }
+    }
+
+    BackHandler(enabled = selectedPkgId != null) {
+        if (currentPathIds.isNotEmpty()) currentPathIds = currentPathIds.dropLast(1)
+        else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
+    }
+
+    fun deepCopy(node: Node): Node = Node(
+        id = node.id,
+        title = node.title,
+        nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
+        isMarked = node.isMarked,
+        subtitle = node.subtitle,
+        content = node.content,
+        customFields = node.customFields.toMutableMap(),
+        contentLinks = node.contentLinks.toMutableList(),
+        contentFormats = node.contentFormats.toMutableList()
+    )
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
+        LibraryPackage(
+            id = pkg.id,
+            title = pkg.title,
+            nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
+            subtitle = pkg.subtitle,
+            content = pkg.content,
+            customFields = pkg.customFields.toMutableMap(),
+            contentLinks = pkg.contentLinks.toMutableList(),
+            contentFormats = pkg.contentFormats.toMutableList()
+        )
+    }
+
+    fun persistWorkspaces() {
+        val arr = JSONArray()
+        workspaces.forEach { arr.put(it.toJson()) }
+        prefs.edit()
+            .putString("workspaces", arr.toString())
+            .putString("active_workspace_id", activeWorkspaceId)
+            .apply()
+    }
+
+    fun loadData(workspaceId: String) {
+        try {
+            val key = "workspace_data_" + workspaceId
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
+            val list = mutableListOf<LibraryPackage>()
+            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            packages = list
+            val relationshipArray = JSONArray(
+                prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
+            )
+            relationships = (0 until relationshipArray.length()).mapNotNull { index ->
+                runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
+            }
+            refreshCounter++
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            packages = emptyList()
+        }
+    }
+
+    fun saveRelationships() {
+        val arr = JSONArray()
+        relationships.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
+        }
+    }
+
+    fun saveData() {
+        val arr = JSONArray()
+        packages.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
+        }
+        // Keep the same item objects alive while a TextField is being edited.
+        // Replacing each node here caused the active editor to lose its input state.
+        packages = packages.toList()
+        refreshCounter++
+    }
+
+    fun clearWorkspaceNavigation() {
+        selectedPkgId = null
+        currentPathIds = emptyList()
+        searchQuery = ""
+        searchFilterPkgId = null
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == activeWorkspaceId) return
+        activeWorkspaceId = workspaceId
+        persistWorkspaces()
+        loadData(workspaceId)
+        clearWorkspaceNavigation()
+    }
+
+    fun initializeWorkspaces() {
+        try {
+            val stored = prefs.getString("workspaces", null)
+            val loaded = mutableListOf<Workspace>()
+            if (!stored.isNullOrBlank()) {
+                val arr = JSONArray(stored)
+                for (i in 0 until arr.length()) loaded.add(Workspace.fromJson(arr.getJSONObject(i)))
+            }
+            if (loaded.isEmpty()) {
+                // Preserve the previous single-library installation during migration.
+                val initial = Workspace(name = "My Universe")
+                workspaces = listOf(initial)
+                activeWorkspaceId = initial.id
+                val legacyData = prefs.getString("data", "[]") ?: "[]"
+                prefs.edit().putString("workspace_data_" + initial.id, legacyData).apply()
+                persistWorkspaces()
+                loadData(initial.id)
+            } else {
+                workspaces = loaded
+                val savedId = prefs.getString("active_workspace_id", null)
+                val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
+                activeWorkspaceId = selected.id
+                persistWorkspaces()
+                loadData(selected.id)
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val initial = Workspace(name = "My Universe")
+            workspaces = listOf(initial)
+            activeWorkspaceId = initial.id
+            persistWorkspaces()
+            loadData(initial.id)
+        }
+    }
+
+    fun createWorkspace(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val created = Workspace(name = cleanName)
+        workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
+        activeWorkspaceId = created.id
+        prefs.edit()
+            .putString("workspace_data_" + created.id, "[]")
+            .putString("workspace_relationships_" + created.id, "[]")
+            .apply()
+        persistWorkspaces()
+        loadData(created.id)
+        clearWorkspaceNavigation()
+        newWorkspaceName = ""
+        showCreateWorkspaceDialog = false
+    }
+
+    fun renameActiveWorkspace(name: String) {
+        val cleanName = name.trim()
+        val currentId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        workspaces = workspaces.map { if (it.id == currentId) it.copy(name = cleanName) else it }
+            .sortedBy { it.name.lowercase() }
+        persistWorkspaces()
+        showRenameWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun deleteActiveWorkspace() {
+        val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        val current = workspaces.firstOrNull { it.id == targetId } ?: return
+        if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
+        prefs.edit()
+            .remove("workspace_data_" + current.id)
+            .remove("workspace_relationships_" + current.id)
+            .apply()
+        workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
+        if (activeWorkspaceId == current.id) {
+            val next = workspaces.first()
+            activeWorkspaceId = next.id
+            loadData(next.id)
+            clearWorkspaceNavigation()
+        }
+        persistWorkspaces()
+        deleteWorkspaceConfirmation = ""
+        showDeleteWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
+        for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
+        return false
+    }
+
+    fun findNode(nodes: List<Node>, targetId: String): Node? {
+        for (node in nodes) {
+            if (node.id == targetId) return node
+            val found = findNode(node.nodes, targetId)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun openItemReference(reference: ItemReference) {
+        selectedPkgId = reference.packageId
+        currentPathIds = reference.nodePathIds
+        searchQuery = ""
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun savePendingContentLink(targetItemId: String) {
+        val sourceItemId = pendingContentLinkItemId ?: return
+        val phrase = pendingContentLinkPhrase
+        if (sourceItemId == targetItemId || phrase.isBlank()) return
+        val newLink = ContentLink(
+            phrase = phrase,
+            targetItemId = targetItemId,
+            occurrence = pendingContentLinkOccurrence
+        )
+        val root = packages.firstOrNull { it.id == sourceItemId }
+        if (root != null) {
+            root.contentLinks = (root.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        } else {
+            val owner = packages.firstOrNull { findNode(it.nodes, sourceItemId) != null } ?: return
+            val node = findNode(owner.nodes, sourceItemId) ?: return
+            node.contentLinks = (node.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        }
+        saveData()
+        showContentLinkPicker = false
+        pendingContentLinkItemId = null
+        pendingContentLinkPhrase = ""
+        contentLinkSearch = ""
+    }
+
+    fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
+        editingRelationshipId = existing?.id
+        relationshipSourceIsCurrent = existing == null || existing.sourceItemId == currentItemId
+        relationshipTargetId = existing?.let {
+            if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
+        }
+        relationshipTargetSearch = relationshipTargetId?.let { target ->
+            itemReferences.firstOrNull { it.id == target }?.title
+        } ?: ""
+        relationshipLabelDraft = existing?.label ?: ""
+        relationshipDescriptionDraft = existing?.description ?: ""
+        relationshipIsDirectional = existing?.isDirectional ?: true
+        showRelationshipDialog = true
+    }
+
+    fun saveRelationship(currentItemId: String) {
+        val targetId = relationshipTargetId ?: return
+        val cleanLabel = relationshipLabelDraft.trim()
+        if (cleanLabel.isEmpty() || targetId == currentItemId) return
+        val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val sourceId = if (relationshipSourceIsCurrent) currentItemId else targetId
+        val destinationId = if (relationshipSourceIsCurrent) targetId else currentItemId
+        val updated = if (existing != null) {
+            relationships.map { relationship ->
+                if (relationship.id == existing.id) {
+                    relationship.copy(
+                        sourceItemId = sourceId,
+                        targetItemId = destinationId,
+                        label = cleanLabel,
+                        description = relationshipDescriptionDraft.trim(),
+                        isDirectional = relationshipIsDirectional
+                    )
+                } else relationship
+            }
+        } else {
+            relationships + ItemRelationship(
+                sourceItemId = sourceId,
+                targetItemId = destinationId,
+                label = cleanLabel,
+                description = relationshipDescriptionDraft.trim(),
+                isDirectional = relationshipIsDirectional
+            )
+        }
+        relationships = updated
+        saveRelationships()
+        showRelationshipDialog = false
+        editingRelationshipId = null
+        relationshipTargetSearch = ""
+        relationshipTargetId = null
+        relationshipLabelDraft = ""
+        relationshipDescriptionDraft = ""
+        relationshipIsDirectional = true
+        relationshipSourceIsCurrent = true
+    }
+
+    fun parseAndImport(text: String) {
+        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
+        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val stack = mutableListOf<Pair<Int, Node>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
+            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val newNode = Node(title = title)
+            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
+            stack.add(Pair(indent, newNode))
+        }
+        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(Unit) { initializeWorkspaces() }
+
+    val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
+                val list = mutableListOf<LibraryPackage>()
+                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
+                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
+                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
+                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { e.printStackTrace() }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Box {
+                        TextButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
+                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
+                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                switchWorkspace(workspace.id)
+                                            },
+                                            onLongClick = {
+                                                if (isEditMode) {
+                                                    showWorkspaceMenu = false
+                                                    workspaceActionTargetId = workspace.id
+                                                    showWorkspaceActions = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        workspace.name,
+                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            if (isEditMode) {
+                                Divider()
+                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
+                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        val enteringEditMode = !isEditMode
+                        isEditMode = enteringEditMode
+                        if (!enteringEditMode) {
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            showHomeActionsMenu = false
+                            showAddCollectionDialog = false
+                            showAddNodeDialog = false
+                            showPasteDialog = false
+                        }
+                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                    if (selectedPkgId != null) {
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                BottomAppBar {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedNodeIds.size == 1) {
+                                TextButton(onClick = {
+                                    val targetId = selectedNodeIds.first()
+                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
+                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
+                            }
+                            TextButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
+                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
+                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
+                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    if (selectedPkgId == null || selectedPkg == null) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = if (selectedPkgId == null || selectedPkg == null) 16.dp else 0.dp)
+        ) {
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.height(16.dp))
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            enabled = isEditMode,
+                            onClick = { if (isEditMode) showAddCollectionDialog = true }
+                        ) { Text("New item") }
+                        Box {
+                            IconButton(onClick = { showHomeActionsMenu = true }) {
+                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeActionsMenu,
+                                onDismissRequest = { showHomeActionsMenu = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    showPasteDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
+                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                Divider()
+                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    importLauncher.launch(arrayOf("application/json"))
+                                })
+                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    exportLauncher.launch("library-backup.json")
+                                })
+                            }
+                        }
+                    }
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
+                    }
+                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                if (searchQuery.isNotBlank()) {
+                    if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(searchResults) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
+                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredPackages) { pkg ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                            .padding(vertical = 16.dp)
+                                    ) {
+                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (pkg.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (currentPath.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            "‹ Up",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp),
+                            maxLines = 1
+                        )
+                        Text(
+                            selectedPkg!!.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentPath.dropLast(1).forEachIndexed { index, node ->
+                            Text(" / ", color = MaterialTheme.colorScheme.outline, fontSize = 13.sp)
+                            Text(
+                                node.title,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+
+                val pageNode = currentPath.lastOrNull()
+                val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
+                val pageTitle = pageNode?.title ?: selectedPkg!!.title
+                val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
+                val pageContent = pageNode?.content ?: selectedPkg!!.content
+                val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
+                val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
+                val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
+
+                // Compose-owned drafts hold focus/cursor position while the model is autosaved.
+                var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
+                var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
+                var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
+                var pageContentEditor by remember(pageKey) {
+                    mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
+                }
+                var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageContentFormats() {
+                    if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
+                    else selectedPkg!!.contentFormats = pageContentFormatsDraft.toMutableList()
+                    saveData()
+                }
+
+                fun applyPageFormat(format: String) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select text to format.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val alreadyApplied = pageContentFormatsDraft.any {
+                        it.start == start && it.end == end && it.format == format
+                    }
+                    pageContentFormatsDraft = if (alreadyApplied) {
+                        pageContentFormatsDraft.filterNot { it.start == start && it.end == end && it.format == format }
+                    } else {
+                        pageContentFormatsDraft + ContentFormatRange(start, end, format)
+                    }
+                    persistPageContentFormats()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft),
+                        TextRange(start, end)
+                    )
+                }
+
+                fun insertMarkdownTable() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val template = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, template)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val cursor = (start + template.length).coerceAtMost(updatedText.length)
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(cursor)
+                    )
+                }
+
+                fun applyBulletList() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select one or more lines first.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val text = pageContentEditor.text
+                    val blockStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+                    val foundEnd = text.indexOf('\n', end)
+                    val blockEnd = if (foundEnd < 0) text.length else foundEnd
+                    val block = text.substring(blockStart, blockEnd)
+                    val bulletBlock = block.lines().joinToString("\n") { line ->
+                        if (line.startsWith("• ")) line else "• $line"
+                    }
+                    val updatedText = text.replaceRange(blockStart, blockEnd, bulletBlock)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, text, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(blockStart, (blockStart + bulletBlock.length).coerceAtMost(updatedText.length))
+                    )
+                }
+
+                fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
+                    if (phrase.isBlank() || targetId == currentPageItemId) return
+                    val link = ContentLink(phrase = phrase, targetItemId = targetId, occurrence = occurrence)
+                    val updated = (pageContentLinks.filterNot {
+                        it.phrase == phrase && it.occurrence == occurrence
+                    } + link).toMutableList()
+                    if (pageNode != null) pageNode.contentLinks = updated
+                    else selectedPkg!!.contentLinks = updated
+                    saveData()
+                }
+
+                val selectionStart = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectionEnd = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectedPhrase = if (selectionEnd > selectionStart && selectionEnd <= pageContentEditor.text.length) {
+                    pageContentEditor.text.substring(selectionStart, selectionEnd).trim()
+                } else ""
+                val matchingItemsForSelection = if (selectedPhrase.isBlank()) emptyList() else {
+                    itemReferences.filter {
+                        it.id != currentPageItemId && it.title.equals(selectedPhrase, ignoreCase = true)
+                    }
+                }
+
+                fun openLinkPickerForSelection() {
+                    if (selectedPhrase.isBlank()) return
+                    pendingContentLinkItemId = currentPageItemId
+                    pendingContentLinkPhrase = selectedPhrase
+                    pendingContentLinkOccurrence = countPhraseOccurrencesBefore(
+                        pageContentEditor.text, selectedPhrase, selectionStart
+                    )
+                    contentLinkSearch = ""
+                    showContentLinkPicker = true
+                }
+
+                fun persistPageFields() {
+                    val updated = pageFieldsDraft
+                        .filter { it.first.isNotBlank() }
+                        .toMap()
+                        .toMutableMap()
+                    if (pageNode != null) pageNode.customFields = updated
+                    else selectedPkg!!.customFields = updated
+                    saveData()
+                }
+
+                LazyColumn(state = listState) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 28.dp, bottom = 18.dp)
+                        ) {
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageTitleDraft,
+                                    onValueChange = {
+                                        pageTitleDraft = it
+                                        if (pageNode != null) pageNode.title = it else selectedPkg!!.title = it
+                                        saveData()
+                                    },
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                            } else {
+                                Text(
+                                    pageTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (isEditMode || pageSubtitleDraft.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageSubtitleDraft,
+                                        onValueChange = {
+                                            pageSubtitleDraft = it
+                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                            saveData()
+                                        },
+                                        label = { Text("Subtitle") },
+                                        placeholder = { Text("Optional summary") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 1,
+                                        maxLines = 3,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        pageSubtitleDraft,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                                Spacer(Modifier.height(16.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageContentEditor,
+                                        onValueChange = {
+                                            val updatedFormats = adjustFormatRangesForTextChange(
+                                                pageContentFormatsDraft,
+                                                pageContentEditor.text,
+                                                it.text
+                                            )
+                                            pageContentDraft = it.text
+                                            pageContentFormatsDraft = updatedFormats
+                                            if (pageNode != null) {
+                                                pageNode.content = it.text
+                                                pageNode.contentFormats = updatedFormats.toMutableList()
+                                            } else {
+                                                selectedPkg!!.content = it.text
+                                                selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                                            }
+                                            pageContentEditor = it.copy(
+                                                annotatedString = buildLinkedContent(it.text, pageContentLinks, updatedFormats)
+                                            )
+                                            saveData()
+                                        },
+                                        label = { Text("Main content") },
+                                        placeholder = { Text("Write here") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 7,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                    TextButton(onClick = { insertMarkdownTable() }) {
+                                        Text("Insert table")
+                                    }
+                                    if (selectedPhrase.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TextButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            TextButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            TextButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            TextButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            TextButton(onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            TextButton(onClick = { applyBulletList() }) { Text("• List") }
+                                            TextButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
+                                            matchingItemsForSelection.forEach { match ->
+                                                TextButton(onClick = {
+                                                    val occurrence = countPhraseOccurrencesBefore(
+                                                        pageContentEditor.text, selectedPhrase, selectionStart
+                                                    )
+                                                    addPageContentLink(match.id, selectedPhrase, occurrence)
+                                                    pageContentEditor = pageContentEditor.copy(selection = TextRange.Zero)
+                                                }) {
+                                                    Text("Link to ${match.title}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pageContentLinks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Linked phrases",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        pageContentLinks.forEach { link ->
+                                            val destination = itemReferences.firstOrNull { it.id == link.targetItemId }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${link.phrase} → ${destination?.title ?: "Unavailable item"}",
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = {
+                                                    pendingContentLinkItemId = currentPageItemId
+                                                    pendingContentLinkPhrase = link.phrase
+                                                    pendingContentLinkOccurrence = link.occurrence
+                                                    contentLinkSearch = ""
+                                                    showContentLinkPicker = true
+                                                }) { Text("Change") }
+                                                TextButton(onClick = {
+                                                    val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
+                                                    if (pageNode != null) pageNode.contentLinks = updated
+                                                    else selectedPkg!!.contentLinks = updated
+                                                    saveData()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
+                                        val tables = parseMarkdownTables(pageContentDraft)
+                                        var contentCursor = 0
+                                        tables.forEach { table ->
+                                            if (table.start > contentCursor) {
+                                                val segment = linkedContent.subSequence(contentCursor, table.start)
+                                                ClickableText(
+                                                    text = segment,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 25.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    onClick = { offset ->
+                                                        segment.getStringAnnotations("linked-item", offset, offset)
+                                                            .firstOrNull()?.let { annotation ->
+                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                            }
+                                                    }
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                val columnCount = (table.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                                                table.rows.forEachIndexed { rowIndex, row ->
+                                                    Row {
+                                                        repeat(columnCount) { columnIndex ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 112.dp)
+                                                                    .weight(1f)
+                                                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                                                    .background(
+                                                                        if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                                                        else MaterialTheme.colorScheme.surface
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                            ) {
+                                                                Text(
+                                                                    row.getOrElse(columnIndex) { "" },
+                                                                    style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                                                    else MaterialTheme.typography.bodyMedium,
+                                                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            contentCursor = table.end
+                                        }
+                                        if (contentCursor < pageContentDraft.length) {
+                                            val segment = linkedContent.subSequence(contentCursor, pageContentDraft.length)
+                                            ClickableText(
+                                                text = segment,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    lineHeight = 25.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                onClick = { offset ->
+                                                    segment.getStringAnnotations("linked-item", offset, offset)
+                                                        .firstOrNull()?.let { annotation ->
+                                                            itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                        }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) {
+                                        TextButton(onClick = {
+                                            var number = pageFieldsDraft.size + 1
+                                            var fieldName = "Field $number"
+                                            while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
+                                                number++
+                                                fieldName = "Field $number"
+                                            }
+                                            pageFieldsDraft = pageFieldsDraft + (fieldName to "")
+                                            persistPageFields()
+                                        }) { Text("Add field") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                pageFieldsDraft.forEachIndexed { index, field ->
+                                    if (isEditMode) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                            OutlinedTextField(
+                                                value = field.first,
+                                                onValueChange = { newName ->
+                                                    if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
+                                                        Toast.makeText(context, "Field names must be unique.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = newName to it[index].second }
+                                                        persistPageFields()
+                                                    }
+                                                },
+                                                label = { Text("Field name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(0.dp)
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = field.second,
+                                                    onValueChange = { newValue ->
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
+                                                        persistPageFields()
+                                                    },
+                                                    label = { Text("Value") },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(0.dp)
+                                                )
+                                                TextButton(onClick = {
+                                                    pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
+                                                    persistPageFields()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    field.first,
+                                                    modifier = Modifier.weight(0.38f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    field.second,
+                                                    modifier = Modifier.weight(0.62f),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val pageRelationships = relationships.filter {
+                                it.sourceItemId == currentItemId || it.targetItemId == currentItemId
+                            }
+
+                            if (pageRelationships.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Relationships",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode) {
+                                        TextButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                            Text("Add")
+                                        }
+                                    }
+                                }
+                                pageRelationships.forEach { relationship ->
+                                    val isSource = relationship.sourceItemId == currentItemId
+                                    val otherItemId = if (isSource) relationship.targetItemId else relationship.sourceItemId
+                                    val otherItem = itemReferences.firstOrNull { it.id == otherItemId }
+                                    if (otherItem != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { openItemReference(otherItem) }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val relationshipText = when {
+                                                    !relationship.isDirectional -> "${relationship.label}  —  ${otherItem.title}"
+                                                    isSource -> "${relationship.label}  →  ${otherItem.title}"
+                                                    else -> "${otherItem.title}  →  ${relationship.label}  →  this item"
+                                                }
+                                                Text(
+                                                    relationshipText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (relationship.description.isNotBlank()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        relationship.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                TextButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(onClick = {
+                                                    relationships = relationships.filterNot { it.id == relationship.id }
+                                                    saveRelationships()
+                                                }) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            } else {
+                                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    }
+                                }
+                            }
+
+                            if (pageChildren.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "Items",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                } else {
+                                    currentPathIds = currentPathIds + node.id
+                                }
+                            },
+                            onMove = { from, to ->
+                                if (to in pageChildren.indices) {
+                                    val moved = pageChildren.removeAt(from)
+                                    pageChildren.add(to, moved)
+                                    saveData()
+                                }
+                            },
+                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspaceDialog = false },
+            title = { Text("New workspace") },
+            text = {
+                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showWorkspaceActions) {
+        val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
+        AlertDialog(
+            onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
+            title = { Text(targetWorkspace?.name ?: "Workspace") },
+            text = { Text("What would you like to do with this workspace?") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        renameWorkspaceName = targetWorkspace?.name ?: ""
+                        showWorkspaceActions = false
+                        showRenameWorkspaceDialog = true
+                    }) { Text("Rename") }
+                    TextButton(
+                        enabled = workspaces.size > 1,
+                        onClick = {
+                            deleteWorkspaceConfirmation = ""
+                            showWorkspaceActions = false
+                            showDeleteWorkspaceDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Delete") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRenameWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameWorkspaceDialog = false },
+            title = { Text("Rename workspace") },
+            text = {
+                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteWorkspaceDialog) {
+        val workspaceToDelete = activeWorkspace
+        AlertDialog(
+            onDismissRequest = { showDeleteWorkspaceDialog = false },
+            title = { Text("Delete workspace permanently?") },
+            text = {
+                Column {
+                    Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
+                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
+                    onClick = { deleteActiveWorkspace() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showContentLinkPicker) {
+        val sourceItemId = pendingContentLinkItemId
+        val filteredLinkTargets = itemReferences.filter { reference ->
+            reference.id != sourceItemId &&
+                (contentLinkSearch.isBlank() ||
+                    reference.title.contains(contentLinkSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(contentLinkSearch, ignoreCase = true))
+        }.take(50)
+        AlertDialog(
+            onDismissRequest = { showContentLinkPicker = false },
+            title = { Text("Link selected text") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "\"${pendingContentLinkPhrase}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = contentLinkSearch,
+                        onValueChange = { contentLinkSearch = it },
+                        label = { Text("Find destination item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredLinkTargets.forEach { reference ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { savePendingContentLink(reference.id) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(reference.title, fontWeight = FontWeight.Medium)
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRelationshipDialog) {
+        val filteredRelationshipTargets = itemReferences.filter { reference ->
+            reference.id != (currentPath.lastOrNull()?.id ?: selectedPkgId) &&
+                (relationshipTargetSearch.isBlank() ||
+                    reference.title.contains(relationshipTargetSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(relationshipTargetSearch, ignoreCase = true))
+        }.take(40)
+        val currentRelationshipItemId = currentPath.lastOrNull()?.id ?: selectedPkgId.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showRelationshipDialog = false; editingRelationshipId = null },
+            title = { Text(if (editingRelationshipId == null) "Add relationship" else "Edit relationship") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = relationshipTargetSearch,
+                        onValueChange = {
+                            relationshipTargetSearch = it
+                            relationshipTargetId = null
+                        },
+                        label = { Text("Find item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredRelationshipTargets.forEach { reference ->
+                            val selected = relationshipTargetId == reference.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        relationshipTargetId = reference.id
+                                        relationshipTargetSearch = reference.title
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    reference.title,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = relationshipLabelDraft,
+                        onValueChange = { relationshipLabelDraft = it },
+                        label = { Text("Relationship type") },
+                        placeholder = { Text("e.g. depends on, contains, influences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = relationshipDescriptionDraft,
+                        onValueChange = { relationshipDescriptionDraft = it },
+                        label = { Text("Description (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Directional", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = relationshipIsDirectional,
+                            onCheckedChange = { relationshipIsDirectional = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = relationshipTargetId != null &&
+                        relationshipTargetId != currentRelationshipItemId &&
+                        relationshipLabelDraft.isNotBlank(),
+                    onClick = { saveRelationship(currentRelationshipItemId) }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showFilterDialog) {
+        val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+    
+    if (showTransferDialog && selectedPkg != null) {
+        val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
+        val currentTargetPath = if (currentTargetPkg != null) {
+            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
+            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
+            p
+        } else emptyList()
+        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+
+        AlertDialog(
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    if (currentTargetPkg != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            TextButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = {
+                                val extracted = mutableListOf<Node>()
+                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
+                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                                }
+                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
+                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Transfer Here") }
+                        }
+                        Divider()
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        if (currentTargetPkg == null) {
+                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredPkgs) { pkg -> TextButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        } else {
+                            val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredNodes) { node -> TextButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        }
+                    }
+                }
+            }, confirmButton = {}, dismissButton = { TextButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            confirmButton = { TextButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddNodeDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddCollectionDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
+    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
+    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
+    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
+    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
+    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
+        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
+        }
+        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
+            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
+                if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    })
+                }
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+fun countNodes(nodes: List<Node>): Int {
+    var count = nodes.size
+    nodes.forEach { count += countNodes(it.nodes) }
+    return count
+}
+) {
+            cursor = open + 2
+            continue
+        }
+        if (open > 0 && text[open - 1] == '\\') {
+            cursor = open + 1
+            continue
+        }
+        val close = text.indexOf('
+
+fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
+    val lines = text.split('\n')
+    val offsets = IntArray(lines.size)
+    for (i in 1 until lines.size) offsets[i] = offsets[i - 1] + lines[i - 1].length + 1
+
+    fun cells(line: String): List<String>? {
+        val trimmed = line.trim()
+        if (trimmed.count { it == '|' } < 2) return null
+        return trimmed.removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    }
+
+    fun isSeparator(line: String): Boolean {
+        val row = cells(line) ?: return false
+        return row.isNotEmpty() && row.all { it.matches(Regex(":?-{3,}:?")) }
+    }
+
+    val tables = mutableListOf<MarkdownTableBlock>()
+    var i = 0
+    while (i < lines.size - 1) {
+        val header = cells(lines[i])
+        if (header == null || !isSeparator(lines[i + 1])) {
+            i++
+            continue
+        }
+        val rows = mutableListOf(header)
+        var j = i + 2
+        while (j < lines.size) {
+            val row = cells(lines[j]) ?: break
+            if (isSeparator(lines[j])) break
+            rows.add(row)
+            j++
+        }
+        val last = (j - 1).coerceAtLeast(i + 1)
+        var end = offsets[last] + lines[last].length
+        if (end < text.length && text[end] == '\n') end++
+        tables.add(MarkdownTableBlock(offsets[i], end, rows))
+        i = j
+    }
+    return tables
+}
+
+data class ContentFormatRange(
+    val start: Int,
+    val end: Int,
+    val format: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("start", start)
+        .put("end", end)
+        .put("format", format)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFormatRange(
+            start = obj.optInt("start", 0),
+            end = obj.optInt("end", 0),
+            format = obj.optString("format", "bold")
+        )
+    }
+}
+
+fun adjustFormatRangesForTextChange(
+    ranges: List<ContentFormatRange>,
+    oldText: String,
+    newText: String
+): List<ContentFormatRange> {
+    if (oldText == newText) return ranges
+    var prefix = 0
+    while (prefix < oldText.length && prefix < newText.length && oldText[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) suffix++
+    val oldEnd = oldText.length - suffix
+    val newEnd = newText.length - suffix
+    val delta = newText.length - oldText.length
+
+    return ranges.mapNotNull { range ->
+        when {
+            range.end <= prefix -> range
+            range.start >= oldEnd -> range.copy(start = range.start + delta, end = range.end + delta)
+            range.start <= prefix && range.end >= oldEnd ->
+                range.copy(end = (range.end + delta).coerceAtLeast(range.start + 1))
+            range.start < prefix ->
+                range.copy(end = prefix).takeIf { it.start < it.end }
+            range.end > oldEnd ->
+                range.copy(start = newEnd, end = range.end + delta).takeIf { it.start < it.end }
+            else -> null
+        }
+    }.filter { it.start >= 0 && it.end <= newText.length && it.start < it.end }
+}
+
+data class Node(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var isMarked: Boolean = false,
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("isMarked", isMarked)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Node {
+            val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
+            val childNodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return Node(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled"),
+                nodes = childNodes,
+                isMarked = obj.optBoolean("isMarked", false),
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class LibraryPackage(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): LibraryPackage {
+            val arr = obj.optJSONArray("nodes") ?: JSONArray()
+            val nodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return LibraryPackage(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled Item"),
+                nodes = nodes,
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class ItemRelationship(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceItemId: String,
+    val targetItemId: String,
+    var label: String,
+    var description: String = "",
+    var isDirectional: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sourceItemId", sourceItemId)
+        .put("targetItemId", targetItemId)
+        .put("label", label)
+        .put("description", description)
+        .put("isDirectional", isDirectional)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemRelationship(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            sourceItemId = obj.optString("sourceItemId", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            label = obj.optString("label", "Related to"),
+            description = obj.optString("description", ""),
+            isDirectional = obj.optBoolean("isDirectional", true)
+        )
+    }
+}
+
+data class ItemReference(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val nodePathIds: List<String>,
+    val breadcrumb: String
+)
+
+data class Workspace(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+    companion object {
+        fun fromJson(obj: JSONObject) = Workspace(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Workspace")
+        )
+    }
+}
+
+data class SearchResult(
+    val node: Node,
+    val pkg: LibraryPackage,
+    val ancestorIds: List<String>,
+    val pathNames: List<String>
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("knowledge-library-native", 0)
+        setContent {
+            var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            val carbonLight = lightColorScheme(
+                primary = Color(0xFF0F62FE), onPrimary = Color.White,
+                primaryContainer = Color(0xFFD0E2FF), onPrimaryContainer = Color(0xFF001D6C),
+                secondary = Color(0xFF393939), onSecondary = Color.White,
+                background = Color(0xFFF4F4F4), onBackground = Color(0xFF161616),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF161616),
+                surfaceVariant = Color(0xFFE0E0E0), onSurfaceVariant = Color(0xFF525252),
+                outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
+            )
+            val carbonDark = darkColorScheme(
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
+                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
+                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
+                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
+                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
+                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
+                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+            )
+            val carbonShapes = Shapes(
+                small = RoundedCornerShape(0.dp),
+                medium = RoundedCornerShape(0.dp),
+                large = RoundedCornerShape(0.dp)
+            )
+            MaterialTheme(
+                colorScheme = if (isDarkMode) carbonDark else carbonLight,
+                shapes = carbonShapes
+            ) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val prefs = context.getSharedPreferences("knowledge-library-native", 0)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
+    var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceActions by remember { mutableStateOf(false) }
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var newWorkspaceName by remember { mutableStateOf("") }
+    var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
+    var renameWorkspaceName by remember { mutableStateOf("") }
+    var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
+    var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
+    var isEditMode by remember { mutableStateOf(false) }
+
+    var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var showRelationshipDialog by remember { mutableStateOf(false) }
+    var showContentLinkPicker by remember { mutableStateOf(false) }
+    var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
+    var pendingContentLinkPhrase by remember { mutableStateOf("") }
+    var pendingContentLinkOccurrence by remember { mutableStateOf(0) }
+    var contentLinkSearch by remember { mutableStateOf("") }
+    var editingRelationshipId by remember { mutableStateOf<String?>(null) }
+    var relationshipTargetSearch by remember { mutableStateOf("") }
+    var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipSourceIsCurrent by remember { mutableStateOf(true) }
+    var relationshipLabelDraft by remember { mutableStateOf("") }
+    var relationshipDescriptionDraft by remember { mutableStateOf("") }
+    var relationshipIsDirectional by remember { mutableStateOf(true) }
+    var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    
+    val selectedPkg = packages.find { it.id == selectedPkgId }
+    val currentPath = if (selectedPkg != null) {
+        val path = mutableListOf<Node>(); var currentNodes = selectedPkg.nodes
+        for (id in currentPathIds) {
+            val foundNode = currentNodes.find { it.id == id }
+            if (foundNode != null) { path.add(foundNode); currentNodes = foundNode.nodes } else break
+        }
+        path
+    } else emptyList()
+    
+    val nodesToDisplay: MutableList<Node> = if (selectedPkg != null) {
+        if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
+    } else mutableListOf()
+    
+    val itemReferences = remember(packages) {
+        val refs = mutableListOf<ItemReference>()
+        packages.forEach { pkg ->
+            refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
+            fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    val path = parentPath + node.id
+                    val names = parentNames + node.title
+                    refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
+                    addNested(node.nodes, path, names)
+                }
+            }
+            addNested(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        refs
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchScope by remember { mutableStateOf("all") }
+    var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var filterSearchQuery by remember { mutableStateOf("") }
+    
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+    
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
+    var transferNodePathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var transferSearchQuery by remember { mutableStateOf("") }
+
+    var showAddCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionTitle by remember { mutableStateOf("") }
+    var showHomeActionsMenu by remember { mutableStateOf(false) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var newNodeTitle by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameTargetId by remember { mutableStateOf<String?>(null) }
+    var isRenamingCollection by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
+                for (node in nodes) {
+                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
+                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        node.content.contains(searchQuery, ignoreCase = true) ||
+                        node.customFields.any { (key, value) ->
+                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
+                        }
+                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
+                }
+            }
+            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
+            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            results
+        }
+    }
+
+    BackHandler(enabled = selectedPkgId != null) {
+        if (currentPathIds.isNotEmpty()) currentPathIds = currentPathIds.dropLast(1)
+        else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
+    }
+
+    fun deepCopy(node: Node): Node = Node(
+        id = node.id,
+        title = node.title,
+        nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
+        isMarked = node.isMarked,
+        subtitle = node.subtitle,
+        content = node.content,
+        customFields = node.customFields.toMutableMap(),
+        contentLinks = node.contentLinks.toMutableList(),
+        contentFormats = node.contentFormats.toMutableList()
+    )
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
+        LibraryPackage(
+            id = pkg.id,
+            title = pkg.title,
+            nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
+            subtitle = pkg.subtitle,
+            content = pkg.content,
+            customFields = pkg.customFields.toMutableMap(),
+            contentLinks = pkg.contentLinks.toMutableList(),
+            contentFormats = pkg.contentFormats.toMutableList()
+        )
+    }
+
+    fun persistWorkspaces() {
+        val arr = JSONArray()
+        workspaces.forEach { arr.put(it.toJson()) }
+        prefs.edit()
+            .putString("workspaces", arr.toString())
+            .putString("active_workspace_id", activeWorkspaceId)
+            .apply()
+    }
+
+    fun loadData(workspaceId: String) {
+        try {
+            val key = "workspace_data_" + workspaceId
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
+            val list = mutableListOf<LibraryPackage>()
+            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            packages = list
+            val relationshipArray = JSONArray(
+                prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
+            )
+            relationships = (0 until relationshipArray.length()).mapNotNull { index ->
+                runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
+            }
+            refreshCounter++
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            packages = emptyList()
+        }
+    }
+
+    fun saveRelationships() {
+        val arr = JSONArray()
+        relationships.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
+        }
+    }
+
+    fun saveData() {
+        val arr = JSONArray()
+        packages.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
+        }
+        // Keep the same item objects alive while a TextField is being edited.
+        // Replacing each node here caused the active editor to lose its input state.
+        packages = packages.toList()
+        refreshCounter++
+    }
+
+    fun clearWorkspaceNavigation() {
+        selectedPkgId = null
+        currentPathIds = emptyList()
+        searchQuery = ""
+        searchFilterPkgId = null
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == activeWorkspaceId) return
+        activeWorkspaceId = workspaceId
+        persistWorkspaces()
+        loadData(workspaceId)
+        clearWorkspaceNavigation()
+    }
+
+    fun initializeWorkspaces() {
+        try {
+            val stored = prefs.getString("workspaces", null)
+            val loaded = mutableListOf<Workspace>()
+            if (!stored.isNullOrBlank()) {
+                val arr = JSONArray(stored)
+                for (i in 0 until arr.length()) loaded.add(Workspace.fromJson(arr.getJSONObject(i)))
+            }
+            if (loaded.isEmpty()) {
+                // Preserve the previous single-library installation during migration.
+                val initial = Workspace(name = "My Universe")
+                workspaces = listOf(initial)
+                activeWorkspaceId = initial.id
+                val legacyData = prefs.getString("data", "[]") ?: "[]"
+                prefs.edit().putString("workspace_data_" + initial.id, legacyData).apply()
+                persistWorkspaces()
+                loadData(initial.id)
+            } else {
+                workspaces = loaded
+                val savedId = prefs.getString("active_workspace_id", null)
+                val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
+                activeWorkspaceId = selected.id
+                persistWorkspaces()
+                loadData(selected.id)
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val initial = Workspace(name = "My Universe")
+            workspaces = listOf(initial)
+            activeWorkspaceId = initial.id
+            persistWorkspaces()
+            loadData(initial.id)
+        }
+    }
+
+    fun createWorkspace(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val created = Workspace(name = cleanName)
+        workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
+        activeWorkspaceId = created.id
+        prefs.edit()
+            .putString("workspace_data_" + created.id, "[]")
+            .putString("workspace_relationships_" + created.id, "[]")
+            .apply()
+        persistWorkspaces()
+        loadData(created.id)
+        clearWorkspaceNavigation()
+        newWorkspaceName = ""
+        showCreateWorkspaceDialog = false
+    }
+
+    fun renameActiveWorkspace(name: String) {
+        val cleanName = name.trim()
+        val currentId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        workspaces = workspaces.map { if (it.id == currentId) it.copy(name = cleanName) else it }
+            .sortedBy { it.name.lowercase() }
+        persistWorkspaces()
+        showRenameWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun deleteActiveWorkspace() {
+        val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        val current = workspaces.firstOrNull { it.id == targetId } ?: return
+        if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
+        prefs.edit()
+            .remove("workspace_data_" + current.id)
+            .remove("workspace_relationships_" + current.id)
+            .apply()
+        workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
+        if (activeWorkspaceId == current.id) {
+            val next = workspaces.first()
+            activeWorkspaceId = next.id
+            loadData(next.id)
+            clearWorkspaceNavigation()
+        }
+        persistWorkspaces()
+        deleteWorkspaceConfirmation = ""
+        showDeleteWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
+        for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
+        return false
+    }
+
+    fun findNode(nodes: List<Node>, targetId: String): Node? {
+        for (node in nodes) {
+            if (node.id == targetId) return node
+            val found = findNode(node.nodes, targetId)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun openItemReference(reference: ItemReference) {
+        selectedPkgId = reference.packageId
+        currentPathIds = reference.nodePathIds
+        searchQuery = ""
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun savePendingContentLink(targetItemId: String) {
+        val sourceItemId = pendingContentLinkItemId ?: return
+        val phrase = pendingContentLinkPhrase
+        if (sourceItemId == targetItemId || phrase.isBlank()) return
+        val newLink = ContentLink(
+            phrase = phrase,
+            targetItemId = targetItemId,
+            occurrence = pendingContentLinkOccurrence
+        )
+        val root = packages.firstOrNull { it.id == sourceItemId }
+        if (root != null) {
+            root.contentLinks = (root.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        } else {
+            val owner = packages.firstOrNull { findNode(it.nodes, sourceItemId) != null } ?: return
+            val node = findNode(owner.nodes, sourceItemId) ?: return
+            node.contentLinks = (node.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        }
+        saveData()
+        showContentLinkPicker = false
+        pendingContentLinkItemId = null
+        pendingContentLinkPhrase = ""
+        contentLinkSearch = ""
+    }
+
+    fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
+        editingRelationshipId = existing?.id
+        relationshipSourceIsCurrent = existing == null || existing.sourceItemId == currentItemId
+        relationshipTargetId = existing?.let {
+            if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
+        }
+        relationshipTargetSearch = relationshipTargetId?.let { target ->
+            itemReferences.firstOrNull { it.id == target }?.title
+        } ?: ""
+        relationshipLabelDraft = existing?.label ?: ""
+        relationshipDescriptionDraft = existing?.description ?: ""
+        relationshipIsDirectional = existing?.isDirectional ?: true
+        showRelationshipDialog = true
+    }
+
+    fun saveRelationship(currentItemId: String) {
+        val targetId = relationshipTargetId ?: return
+        val cleanLabel = relationshipLabelDraft.trim()
+        if (cleanLabel.isEmpty() || targetId == currentItemId) return
+        val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val sourceId = if (relationshipSourceIsCurrent) currentItemId else targetId
+        val destinationId = if (relationshipSourceIsCurrent) targetId else currentItemId
+        val updated = if (existing != null) {
+            relationships.map { relationship ->
+                if (relationship.id == existing.id) {
+                    relationship.copy(
+                        sourceItemId = sourceId,
+                        targetItemId = destinationId,
+                        label = cleanLabel,
+                        description = relationshipDescriptionDraft.trim(),
+                        isDirectional = relationshipIsDirectional
+                    )
+                } else relationship
+            }
+        } else {
+            relationships + ItemRelationship(
+                sourceItemId = sourceId,
+                targetItemId = destinationId,
+                label = cleanLabel,
+                description = relationshipDescriptionDraft.trim(),
+                isDirectional = relationshipIsDirectional
+            )
+        }
+        relationships = updated
+        saveRelationships()
+        showRelationshipDialog = false
+        editingRelationshipId = null
+        relationshipTargetSearch = ""
+        relationshipTargetId = null
+        relationshipLabelDraft = ""
+        relationshipDescriptionDraft = ""
+        relationshipIsDirectional = true
+        relationshipSourceIsCurrent = true
+    }
+
+    fun parseAndImport(text: String) {
+        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
+        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val stack = mutableListOf<Pair<Int, Node>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
+            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val newNode = Node(title = title)
+            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
+            stack.add(Pair(indent, newNode))
+        }
+        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(Unit) { initializeWorkspaces() }
+
+    val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
+                val list = mutableListOf<LibraryPackage>()
+                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
+                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
+                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
+                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { e.printStackTrace() }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Box {
+                        TextButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
+                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
+                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                switchWorkspace(workspace.id)
+                                            },
+                                            onLongClick = {
+                                                if (isEditMode) {
+                                                    showWorkspaceMenu = false
+                                                    workspaceActionTargetId = workspace.id
+                                                    showWorkspaceActions = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        workspace.name,
+                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            if (isEditMode) {
+                                Divider()
+                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
+                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        val enteringEditMode = !isEditMode
+                        isEditMode = enteringEditMode
+                        if (!enteringEditMode) {
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            showHomeActionsMenu = false
+                            showAddCollectionDialog = false
+                            showAddNodeDialog = false
+                            showPasteDialog = false
+                        }
+                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                    if (selectedPkgId != null) {
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                BottomAppBar {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedNodeIds.size == 1) {
+                                TextButton(onClick = {
+                                    val targetId = selectedNodeIds.first()
+                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
+                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
+                            }
+                            TextButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
+                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
+                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
+                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    if (selectedPkgId == null || selectedPkg == null) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = if (selectedPkgId == null || selectedPkg == null) 16.dp else 0.dp)
+        ) {
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.height(16.dp))
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            enabled = isEditMode,
+                            onClick = { if (isEditMode) showAddCollectionDialog = true }
+                        ) { Text("New item") }
+                        Box {
+                            IconButton(onClick = { showHomeActionsMenu = true }) {
+                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeActionsMenu,
+                                onDismissRequest = { showHomeActionsMenu = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    showPasteDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
+                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                Divider()
+                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    importLauncher.launch(arrayOf("application/json"))
+                                })
+                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    exportLauncher.launch("library-backup.json")
+                                })
+                            }
+                        }
+                    }
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
+                    }
+                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                if (searchQuery.isNotBlank()) {
+                    if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(searchResults) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
+                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredPackages) { pkg ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                            .padding(vertical = 16.dp)
+                                    ) {
+                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (pkg.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (currentPath.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            "‹ Up",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp),
+                            maxLines = 1
+                        )
+                        Text(
+                            selectedPkg!!.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentPath.dropLast(1).forEachIndexed { index, node ->
+                            Text(" / ", color = MaterialTheme.colorScheme.outline, fontSize = 13.sp)
+                            Text(
+                                node.title,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+
+                val pageNode = currentPath.lastOrNull()
+                val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
+                val pageTitle = pageNode?.title ?: selectedPkg!!.title
+                val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
+                val pageContent = pageNode?.content ?: selectedPkg!!.content
+                val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
+                val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
+                val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
+
+                // Compose-owned drafts hold focus/cursor position while the model is autosaved.
+                var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
+                var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
+                var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
+                var pageContentEditor by remember(pageKey) {
+                    mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
+                }
+                var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageContentFormats() {
+                    if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
+                    else selectedPkg!!.contentFormats = pageContentFormatsDraft.toMutableList()
+                    saveData()
+                }
+
+                fun applyPageFormat(format: String) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select text to format.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val alreadyApplied = pageContentFormatsDraft.any {
+                        it.start == start && it.end == end && it.format == format
+                    }
+                    pageContentFormatsDraft = if (alreadyApplied) {
+                        pageContentFormatsDraft.filterNot { it.start == start && it.end == end && it.format == format }
+                    } else {
+                        pageContentFormatsDraft + ContentFormatRange(start, end, format)
+                    }
+                    persistPageContentFormats()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft),
+                        TextRange(start, end)
+                    )
+                }
+
+                fun insertMarkdownTable() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val template = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, template)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val cursor = (start + template.length).coerceAtMost(updatedText.length)
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(cursor)
+                    )
+                }
+
+                fun applyBulletList() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select one or more lines first.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val text = pageContentEditor.text
+                    val blockStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+                    val foundEnd = text.indexOf('\n', end)
+                    val blockEnd = if (foundEnd < 0) text.length else foundEnd
+                    val block = text.substring(blockStart, blockEnd)
+                    val bulletBlock = block.lines().joinToString("\n") { line ->
+                        if (line.startsWith("• ")) line else "• $line"
+                    }
+                    val updatedText = text.replaceRange(blockStart, blockEnd, bulletBlock)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, text, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(blockStart, (blockStart + bulletBlock.length).coerceAtMost(updatedText.length))
+                    )
+                }
+
+                fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
+                    if (phrase.isBlank() || targetId == currentPageItemId) return
+                    val link = ContentLink(phrase = phrase, targetItemId = targetId, occurrence = occurrence)
+                    val updated = (pageContentLinks.filterNot {
+                        it.phrase == phrase && it.occurrence == occurrence
+                    } + link).toMutableList()
+                    if (pageNode != null) pageNode.contentLinks = updated
+                    else selectedPkg!!.contentLinks = updated
+                    saveData()
+                }
+
+                val selectionStart = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectionEnd = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectedPhrase = if (selectionEnd > selectionStart && selectionEnd <= pageContentEditor.text.length) {
+                    pageContentEditor.text.substring(selectionStart, selectionEnd).trim()
+                } else ""
+                val matchingItemsForSelection = if (selectedPhrase.isBlank()) emptyList() else {
+                    itemReferences.filter {
+                        it.id != currentPageItemId && it.title.equals(selectedPhrase, ignoreCase = true)
+                    }
+                }
+
+                fun openLinkPickerForSelection() {
+                    if (selectedPhrase.isBlank()) return
+                    pendingContentLinkItemId = currentPageItemId
+                    pendingContentLinkPhrase = selectedPhrase
+                    pendingContentLinkOccurrence = countPhraseOccurrencesBefore(
+                        pageContentEditor.text, selectedPhrase, selectionStart
+                    )
+                    contentLinkSearch = ""
+                    showContentLinkPicker = true
+                }
+
+                fun persistPageFields() {
+                    val updated = pageFieldsDraft
+                        .filter { it.first.isNotBlank() }
+                        .toMap()
+                        .toMutableMap()
+                    if (pageNode != null) pageNode.customFields = updated
+                    else selectedPkg!!.customFields = updated
+                    saveData()
+                }
+
+                LazyColumn(state = listState) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 28.dp, bottom = 18.dp)
+                        ) {
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageTitleDraft,
+                                    onValueChange = {
+                                        pageTitleDraft = it
+                                        if (pageNode != null) pageNode.title = it else selectedPkg!!.title = it
+                                        saveData()
+                                    },
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                            } else {
+                                Text(
+                                    pageTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (isEditMode || pageSubtitleDraft.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageSubtitleDraft,
+                                        onValueChange = {
+                                            pageSubtitleDraft = it
+                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                            saveData()
+                                        },
+                                        label = { Text("Subtitle") },
+                                        placeholder = { Text("Optional summary") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 1,
+                                        maxLines = 3,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        pageSubtitleDraft,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                                Spacer(Modifier.height(16.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageContentEditor,
+                                        onValueChange = {
+                                            val updatedFormats = adjustFormatRangesForTextChange(
+                                                pageContentFormatsDraft,
+                                                pageContentEditor.text,
+                                                it.text
+                                            )
+                                            pageContentDraft = it.text
+                                            pageContentFormatsDraft = updatedFormats
+                                            if (pageNode != null) {
+                                                pageNode.content = it.text
+                                                pageNode.contentFormats = updatedFormats.toMutableList()
+                                            } else {
+                                                selectedPkg!!.content = it.text
+                                                selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                                            }
+                                            pageContentEditor = it.copy(
+                                                annotatedString = buildLinkedContent(it.text, pageContentLinks, updatedFormats)
+                                            )
+                                            saveData()
+                                        },
+                                        label = { Text("Main content") },
+                                        placeholder = { Text("Write here") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 7,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                    TextButton(onClick = { insertMarkdownTable() }) {
+                                        Text("Insert table")
+                                    }
+                                    if (selectedPhrase.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TextButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            TextButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            TextButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            TextButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            TextButton(onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            TextButton(onClick = { applyBulletList() }) { Text("• List") }
+                                            TextButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
+                                            matchingItemsForSelection.forEach { match ->
+                                                TextButton(onClick = {
+                                                    val occurrence = countPhraseOccurrencesBefore(
+                                                        pageContentEditor.text, selectedPhrase, selectionStart
+                                                    )
+                                                    addPageContentLink(match.id, selectedPhrase, occurrence)
+                                                    pageContentEditor = pageContentEditor.copy(selection = TextRange.Zero)
+                                                }) {
+                                                    Text("Link to ${match.title}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pageContentLinks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Linked phrases",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        pageContentLinks.forEach { link ->
+                                            val destination = itemReferences.firstOrNull { it.id == link.targetItemId }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${link.phrase} → ${destination?.title ?: "Unavailable item"}",
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = {
+                                                    pendingContentLinkItemId = currentPageItemId
+                                                    pendingContentLinkPhrase = link.phrase
+                                                    pendingContentLinkOccurrence = link.occurrence
+                                                    contentLinkSearch = ""
+                                                    showContentLinkPicker = true
+                                                }) { Text("Change") }
+                                                TextButton(onClick = {
+                                                    val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
+                                                    if (pageNode != null) pageNode.contentLinks = updated
+                                                    else selectedPkg!!.contentLinks = updated
+                                                    saveData()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
+                                        val tables = parseMarkdownTables(pageContentDraft)
+                                        var contentCursor = 0
+                                        tables.forEach { table ->
+                                            if (table.start > contentCursor) {
+                                                val segment = linkedContent.subSequence(contentCursor, table.start)
+                                                ClickableText(
+                                                    text = segment,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 25.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    onClick = { offset ->
+                                                        segment.getStringAnnotations("linked-item", offset, offset)
+                                                            .firstOrNull()?.let { annotation ->
+                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                            }
+                                                    }
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                val columnCount = (table.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                                                table.rows.forEachIndexed { rowIndex, row ->
+                                                    Row {
+                                                        repeat(columnCount) { columnIndex ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 112.dp)
+                                                                    .weight(1f)
+                                                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                                                    .background(
+                                                                        if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                                                        else MaterialTheme.colorScheme.surface
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                            ) {
+                                                                Text(
+                                                                    row.getOrElse(columnIndex) { "" },
+                                                                    style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                                                    else MaterialTheme.typography.bodyMedium,
+                                                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            contentCursor = table.end
+                                        }
+                                        if (contentCursor < pageContentDraft.length) {
+                                            val segment = linkedContent.subSequence(contentCursor, pageContentDraft.length)
+                                            ClickableText(
+                                                text = segment,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    lineHeight = 25.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                onClick = { offset ->
+                                                    segment.getStringAnnotations("linked-item", offset, offset)
+                                                        .firstOrNull()?.let { annotation ->
+                                                            itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                        }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) {
+                                        TextButton(onClick = {
+                                            var number = pageFieldsDraft.size + 1
+                                            var fieldName = "Field $number"
+                                            while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
+                                                number++
+                                                fieldName = "Field $number"
+                                            }
+                                            pageFieldsDraft = pageFieldsDraft + (fieldName to "")
+                                            persistPageFields()
+                                        }) { Text("Add field") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                pageFieldsDraft.forEachIndexed { index, field ->
+                                    if (isEditMode) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                            OutlinedTextField(
+                                                value = field.first,
+                                                onValueChange = { newName ->
+                                                    if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
+                                                        Toast.makeText(context, "Field names must be unique.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = newName to it[index].second }
+                                                        persistPageFields()
+                                                    }
+                                                },
+                                                label = { Text("Field name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(0.dp)
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = field.second,
+                                                    onValueChange = { newValue ->
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
+                                                        persistPageFields()
+                                                    },
+                                                    label = { Text("Value") },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(0.dp)
+                                                )
+                                                TextButton(onClick = {
+                                                    pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
+                                                    persistPageFields()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    field.first,
+                                                    modifier = Modifier.weight(0.38f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    field.second,
+                                                    modifier = Modifier.weight(0.62f),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val pageRelationships = relationships.filter {
+                                it.sourceItemId == currentItemId || it.targetItemId == currentItemId
+                            }
+
+                            if (pageRelationships.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Relationships",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode) {
+                                        TextButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                            Text("Add")
+                                        }
+                                    }
+                                }
+                                pageRelationships.forEach { relationship ->
+                                    val isSource = relationship.sourceItemId == currentItemId
+                                    val otherItemId = if (isSource) relationship.targetItemId else relationship.sourceItemId
+                                    val otherItem = itemReferences.firstOrNull { it.id == otherItemId }
+                                    if (otherItem != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { openItemReference(otherItem) }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val relationshipText = when {
+                                                    !relationship.isDirectional -> "${relationship.label}  —  ${otherItem.title}"
+                                                    isSource -> "${relationship.label}  →  ${otherItem.title}"
+                                                    else -> "${otherItem.title}  →  ${relationship.label}  →  this item"
+                                                }
+                                                Text(
+                                                    relationshipText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (relationship.description.isNotBlank()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        relationship.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                TextButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(onClick = {
+                                                    relationships = relationships.filterNot { it.id == relationship.id }
+                                                    saveRelationships()
+                                                }) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            } else {
+                                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    }
+                                }
+                            }
+
+                            if (pageChildren.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "Items",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                } else {
+                                    currentPathIds = currentPathIds + node.id
+                                }
+                            },
+                            onMove = { from, to ->
+                                if (to in pageChildren.indices) {
+                                    val moved = pageChildren.removeAt(from)
+                                    pageChildren.add(to, moved)
+                                    saveData()
+                                }
+                            },
+                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspaceDialog = false },
+            title = { Text("New workspace") },
+            text = {
+                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showWorkspaceActions) {
+        val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
+        AlertDialog(
+            onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
+            title = { Text(targetWorkspace?.name ?: "Workspace") },
+            text = { Text("What would you like to do with this workspace?") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        renameWorkspaceName = targetWorkspace?.name ?: ""
+                        showWorkspaceActions = false
+                        showRenameWorkspaceDialog = true
+                    }) { Text("Rename") }
+                    TextButton(
+                        enabled = workspaces.size > 1,
+                        onClick = {
+                            deleteWorkspaceConfirmation = ""
+                            showWorkspaceActions = false
+                            showDeleteWorkspaceDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Delete") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRenameWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameWorkspaceDialog = false },
+            title = { Text("Rename workspace") },
+            text = {
+                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteWorkspaceDialog) {
+        val workspaceToDelete = activeWorkspace
+        AlertDialog(
+            onDismissRequest = { showDeleteWorkspaceDialog = false },
+            title = { Text("Delete workspace permanently?") },
+            text = {
+                Column {
+                    Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
+                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
+                    onClick = { deleteActiveWorkspace() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showContentLinkPicker) {
+        val sourceItemId = pendingContentLinkItemId
+        val filteredLinkTargets = itemReferences.filter { reference ->
+            reference.id != sourceItemId &&
+                (contentLinkSearch.isBlank() ||
+                    reference.title.contains(contentLinkSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(contentLinkSearch, ignoreCase = true))
+        }.take(50)
+        AlertDialog(
+            onDismissRequest = { showContentLinkPicker = false },
+            title = { Text("Link selected text") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "\"${pendingContentLinkPhrase}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = contentLinkSearch,
+                        onValueChange = { contentLinkSearch = it },
+                        label = { Text("Find destination item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredLinkTargets.forEach { reference ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { savePendingContentLink(reference.id) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(reference.title, fontWeight = FontWeight.Medium)
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRelationshipDialog) {
+        val filteredRelationshipTargets = itemReferences.filter { reference ->
+            reference.id != (currentPath.lastOrNull()?.id ?: selectedPkgId) &&
+                (relationshipTargetSearch.isBlank() ||
+                    reference.title.contains(relationshipTargetSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(relationshipTargetSearch, ignoreCase = true))
+        }.take(40)
+        val currentRelationshipItemId = currentPath.lastOrNull()?.id ?: selectedPkgId.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showRelationshipDialog = false; editingRelationshipId = null },
+            title = { Text(if (editingRelationshipId == null) "Add relationship" else "Edit relationship") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = relationshipTargetSearch,
+                        onValueChange = {
+                            relationshipTargetSearch = it
+                            relationshipTargetId = null
+                        },
+                        label = { Text("Find item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredRelationshipTargets.forEach { reference ->
+                            val selected = relationshipTargetId == reference.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        relationshipTargetId = reference.id
+                                        relationshipTargetSearch = reference.title
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    reference.title,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = relationshipLabelDraft,
+                        onValueChange = { relationshipLabelDraft = it },
+                        label = { Text("Relationship type") },
+                        placeholder = { Text("e.g. depends on, contains, influences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = relationshipDescriptionDraft,
+                        onValueChange = { relationshipDescriptionDraft = it },
+                        label = { Text("Description (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Directional", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = relationshipIsDirectional,
+                            onCheckedChange = { relationshipIsDirectional = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = relationshipTargetId != null &&
+                        relationshipTargetId != currentRelationshipItemId &&
+                        relationshipLabelDraft.isNotBlank(),
+                    onClick = { saveRelationship(currentRelationshipItemId) }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showFilterDialog) {
+        val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+    
+    if (showTransferDialog && selectedPkg != null) {
+        val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
+        val currentTargetPath = if (currentTargetPkg != null) {
+            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
+            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
+            p
+        } else emptyList()
+        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+
+        AlertDialog(
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    if (currentTargetPkg != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            TextButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = {
+                                val extracted = mutableListOf<Node>()
+                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
+                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                                }
+                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
+                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Transfer Here") }
+                        }
+                        Divider()
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        if (currentTargetPkg == null) {
+                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredPkgs) { pkg -> TextButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        } else {
+                            val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredNodes) { node -> TextButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        }
+                    }
+                }
+            }, confirmButton = {}, dismissButton = { TextButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            confirmButton = { TextButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddNodeDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddCollectionDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
+    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
+    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
+    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
+    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
+    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
+        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
+        }
+        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
+            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
+                if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    })
+                }
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+fun countNodes(nodes: List<Node>): Int {
+    var count = nodes.size
+    nodes.forEach { count += countNodes(it.nodes) }
+    return count
+}
+, open + 1)
+        if (close < 0 || close >= limit || (close + 1 < limit && text[close + 1] == '
+
+fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
+    val lines = text.split('\n')
+    val offsets = IntArray(lines.size)
+    for (i in 1 until lines.size) offsets[i] = offsets[i - 1] + lines[i - 1].length + 1
+
+    fun cells(line: String): List<String>? {
+        val trimmed = line.trim()
+        if (trimmed.count { it == '|' } < 2) return null
+        return trimmed.removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    }
+
+    fun isSeparator(line: String): Boolean {
+        val row = cells(line) ?: return false
+        return row.isNotEmpty() && row.all { it.matches(Regex(":?-{3,}:?")) }
+    }
+
+    val tables = mutableListOf<MarkdownTableBlock>()
+    var i = 0
+    while (i < lines.size - 1) {
+        val header = cells(lines[i])
+        if (header == null || !isSeparator(lines[i + 1])) {
+            i++
+            continue
+        }
+        val rows = mutableListOf(header)
+        var j = i + 2
+        while (j < lines.size) {
+            val row = cells(lines[j]) ?: break
+            if (isSeparator(lines[j])) break
+            rows.add(row)
+            j++
+        }
+        val last = (j - 1).coerceAtLeast(i + 1)
+        var end = offsets[last] + lines[last].length
+        if (end < text.length && text[end] == '\n') end++
+        tables.add(MarkdownTableBlock(offsets[i], end, rows))
+        i = j
+    }
+    return tables
+}
+
+data class ContentFormatRange(
+    val start: Int,
+    val end: Int,
+    val format: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("start", start)
+        .put("end", end)
+        .put("format", format)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFormatRange(
+            start = obj.optInt("start", 0),
+            end = obj.optInt("end", 0),
+            format = obj.optString("format", "bold")
+        )
+    }
+}
+
+fun adjustFormatRangesForTextChange(
+    ranges: List<ContentFormatRange>,
+    oldText: String,
+    newText: String
+): List<ContentFormatRange> {
+    if (oldText == newText) return ranges
+    var prefix = 0
+    while (prefix < oldText.length && prefix < newText.length && oldText[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) suffix++
+    val oldEnd = oldText.length - suffix
+    val newEnd = newText.length - suffix
+    val delta = newText.length - oldText.length
+
+    return ranges.mapNotNull { range ->
+        when {
+            range.end <= prefix -> range
+            range.start >= oldEnd -> range.copy(start = range.start + delta, end = range.end + delta)
+            range.start <= prefix && range.end >= oldEnd ->
+                range.copy(end = (range.end + delta).coerceAtLeast(range.start + 1))
+            range.start < prefix ->
+                range.copy(end = prefix).takeIf { it.start < it.end }
+            range.end > oldEnd ->
+                range.copy(start = newEnd, end = range.end + delta).takeIf { it.start < it.end }
+            else -> null
+        }
+    }.filter { it.start >= 0 && it.end <= newText.length && it.start < it.end }
+}
+
+data class Node(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var isMarked: Boolean = false,
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("isMarked", isMarked)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Node {
+            val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
+            val childNodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) childNodes.add(fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return Node(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled"),
+                nodes = childNodes,
+                isMarked = obj.optBoolean("isMarked", false),
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class LibraryPackage(
+    var id: String = UUID.randomUUID().toString(),
+    var title: String = "",
+    var nodes: MutableList<Node> = mutableListOf(),
+    var subtitle: String = "",
+    var content: String = "",
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("subtitle", subtitle)
+            .put("content", content)
+        val arr = JSONArray()
+        nodes.forEach { arr.put(it.toJson()) }
+        val fields = JSONObject()
+        customFields.forEach { (key, value) -> fields.put(key, value) }
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): LibraryPackage {
+            val arr = obj.optJSONArray("nodes") ?: JSONArray()
+            val nodes = mutableListOf<Node>()
+            for (i in 0 until arr.length()) nodes.add(Node.fromJson(arr.getJSONObject(i)))
+            val fieldsObject = obj.optJSONObject("customFields") ?: JSONObject()
+            val fields = mutableMapOf<String, String>()
+            val keys = fieldsObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                fields[key] = fieldsObject.optString(key, "")
+            }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
+            return LibraryPackage(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                title = obj.optString("title", "Untitled Item"),
+                nodes = nodes,
+                subtitle = obj.optString("subtitle", ""),
+                content = obj.optString("content", ""),
+                customFields = fields,
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
+            )
+        }
+    }
+}
+
+data class ItemRelationship(
+    val id: String = UUID.randomUUID().toString(),
+    val sourceItemId: String,
+    val targetItemId: String,
+    var label: String,
+    var description: String = "",
+    var isDirectional: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("sourceItemId", sourceItemId)
+        .put("targetItemId", targetItemId)
+        .put("label", label)
+        .put("description", description)
+        .put("isDirectional", isDirectional)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemRelationship(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            sourceItemId = obj.optString("sourceItemId", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            label = obj.optString("label", "Related to"),
+            description = obj.optString("description", ""),
+            isDirectional = obj.optBoolean("isDirectional", true)
+        )
+    }
+}
+
+data class ItemReference(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val nodePathIds: List<String>,
+    val breadcrumb: String
+)
+
+data class Workspace(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
+    companion object {
+        fun fromJson(obj: JSONObject) = Workspace(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Workspace")
+        )
+    }
+}
+
+data class SearchResult(
+    val node: Node,
+    val pkg: LibraryPackage,
+    val ancestorIds: List<String>,
+    val pathNames: List<String>
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("knowledge-library-native", 0)
+        setContent {
+            var isDarkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", false)) }
+            val carbonLight = lightColorScheme(
+                primary = Color(0xFF0F62FE), onPrimary = Color.White,
+                primaryContainer = Color(0xFFD0E2FF), onPrimaryContainer = Color(0xFF001D6C),
+                secondary = Color(0xFF393939), onSecondary = Color.White,
+                background = Color(0xFFF4F4F4), onBackground = Color(0xFF161616),
+                surface = Color(0xFFFFFFFF), onSurface = Color(0xFF161616),
+                surfaceVariant = Color(0xFFE0E0E0), onSurfaceVariant = Color(0xFF525252),
+                outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
+            )
+            val carbonDark = darkColorScheme(
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
+                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
+                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
+                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
+                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
+                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
+                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+            )
+            val carbonShapes = Shapes(
+                small = RoundedCornerShape(0.dp),
+                medium = RoundedCornerShape(0.dp),
+                large = RoundedCornerShape(0.dp)
+            )
+            MaterialTheme(
+                colorScheme = if (isDarkMode) carbonDark else carbonLight,
+                shapes = carbonShapes
+            ) {
+                Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                    LibraryApp(isDarkMode, { isDarkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val prefs = context.getSharedPreferences("knowledge-library-native", 0)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val listState = rememberLazyListState()
+
+    var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
+    var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
+    var showWorkspaceActions by remember { mutableStateOf(false) }
+    var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
+    var newWorkspaceName by remember { mutableStateOf("") }
+    var showRenameWorkspaceDialog by remember { mutableStateOf(false) }
+    var renameWorkspaceName by remember { mutableStateOf("") }
+    var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
+    var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
+    var isEditMode by remember { mutableStateOf(false) }
+
+    var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
+    var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var showRelationshipDialog by remember { mutableStateOf(false) }
+    var showContentLinkPicker by remember { mutableStateOf(false) }
+    var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
+    var pendingContentLinkPhrase by remember { mutableStateOf("") }
+    var pendingContentLinkOccurrence by remember { mutableStateOf(0) }
+    var contentLinkSearch by remember { mutableStateOf("") }
+    var editingRelationshipId by remember { mutableStateOf<String?>(null) }
+    var relationshipTargetSearch by remember { mutableStateOf("") }
+    var relationshipTargetId by remember { mutableStateOf<String?>(null) }
+    var relationshipSourceIsCurrent by remember { mutableStateOf(true) }
+    var relationshipLabelDraft by remember { mutableStateOf("") }
+    var relationshipDescriptionDraft by remember { mutableStateOf("") }
+    var relationshipIsDirectional by remember { mutableStateOf(true) }
+    var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    
+    val selectedPkg = packages.find { it.id == selectedPkgId }
+    val currentPath = if (selectedPkg != null) {
+        val path = mutableListOf<Node>(); var currentNodes = selectedPkg.nodes
+        for (id in currentPathIds) {
+            val foundNode = currentNodes.find { it.id == id }
+            if (foundNode != null) { path.add(foundNode); currentNodes = foundNode.nodes } else break
+        }
+        path
+    } else emptyList()
+    
+    val nodesToDisplay: MutableList<Node> = if (selectedPkg != null) {
+        if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
+    } else mutableListOf()
+    
+    val itemReferences = remember(packages) {
+        val refs = mutableListOf<ItemReference>()
+        packages.forEach { pkg ->
+            refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
+            fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    val path = parentPath + node.id
+                    val names = parentNames + node.title
+                    refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
+                    addNested(node.nodes, path, names)
+                }
+            }
+            addNested(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        refs
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchScope by remember { mutableStateOf("all") }
+    var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var filterSearchQuery by remember { mutableStateOf("") }
+    
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+    
+    var showTransferDialog by remember { mutableStateOf(false) }
+    var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
+    var transferNodePathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var transferSearchQuery by remember { mutableStateOf("") }
+
+    var showAddCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionTitle by remember { mutableStateOf("") }
+    var showHomeActionsMenu by remember { mutableStateOf(false) }
+    var showAddNodeDialog by remember { mutableStateOf(false) }
+    var newNodeTitle by remember { mutableStateOf("") }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameTargetId by remember { mutableStateOf<String?>(null) }
+    var isRenamingCollection by remember { mutableStateOf(false) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId) {
+        if (searchQuery.isBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
+                for (node in nodes) {
+                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
+                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
+                        node.content.contains(searchQuery, ignoreCase = true) ||
+                        node.customFields.any { (key, value) ->
+                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
+                        }
+                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
+                }
+            }
+            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
+            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+            results
+        }
+    }
+
+    BackHandler(enabled = selectedPkgId != null) {
+        if (currentPathIds.isNotEmpty()) currentPathIds = currentPathIds.dropLast(1)
+        else { selectedPkgId = null; selectionMode = false; selectedNodeIds = emptySet() }
+    }
+
+    fun deepCopy(node: Node): Node = Node(
+        id = node.id,
+        title = node.title,
+        nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
+        isMarked = node.isMarked,
+        subtitle = node.subtitle,
+        content = node.content,
+        customFields = node.customFields.toMutableMap(),
+        contentLinks = node.contentLinks.toMutableList(),
+        contentFormats = node.contentFormats.toMutableList()
+    )
+    fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
+        LibraryPackage(
+            id = pkg.id,
+            title = pkg.title,
+            nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
+            subtitle = pkg.subtitle,
+            content = pkg.content,
+            customFields = pkg.customFields.toMutableMap(),
+            contentLinks = pkg.contentLinks.toMutableList(),
+            contentFormats = pkg.contentFormats.toMutableList()
+        )
+    }
+
+    fun persistWorkspaces() {
+        val arr = JSONArray()
+        workspaces.forEach { arr.put(it.toJson()) }
+        prefs.edit()
+            .putString("workspaces", arr.toString())
+            .putString("active_workspace_id", activeWorkspaceId)
+            .apply()
+    }
+
+    fun loadData(workspaceId: String) {
+        try {
+            val key = "workspace_data_" + workspaceId
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
+            val list = mutableListOf<LibraryPackage>()
+            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            packages = list
+            val relationshipArray = JSONArray(
+                prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
+            )
+            relationships = (0 until relationshipArray.length()).mapNotNull { index ->
+                runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
+            }
+            refreshCounter++
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            packages = emptyList()
+        }
+    }
+
+    fun saveRelationships() {
+        val arr = JSONArray()
+        relationships.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
+        }
+    }
+
+    fun saveData() {
+        val arr = JSONArray()
+        packages.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_data_" + id, arr.toString()).apply()
+        }
+        // Keep the same item objects alive while a TextField is being edited.
+        // Replacing each node here caused the active editor to lose its input state.
+        packages = packages.toList()
+        refreshCounter++
+    }
+
+    fun clearWorkspaceNavigation() {
+        selectedPkgId = null
+        currentPathIds = emptyList()
+        searchQuery = ""
+        searchFilterPkgId = null
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == activeWorkspaceId) return
+        activeWorkspaceId = workspaceId
+        persistWorkspaces()
+        loadData(workspaceId)
+        clearWorkspaceNavigation()
+    }
+
+    fun initializeWorkspaces() {
+        try {
+            val stored = prefs.getString("workspaces", null)
+            val loaded = mutableListOf<Workspace>()
+            if (!stored.isNullOrBlank()) {
+                val arr = JSONArray(stored)
+                for (i in 0 until arr.length()) loaded.add(Workspace.fromJson(arr.getJSONObject(i)))
+            }
+            if (loaded.isEmpty()) {
+                // Preserve the previous single-library installation during migration.
+                val initial = Workspace(name = "My Universe")
+                workspaces = listOf(initial)
+                activeWorkspaceId = initial.id
+                val legacyData = prefs.getString("data", "[]") ?: "[]"
+                prefs.edit().putString("workspace_data_" + initial.id, legacyData).apply()
+                persistWorkspaces()
+                loadData(initial.id)
+            } else {
+                workspaces = loaded
+                val savedId = prefs.getString("active_workspace_id", null)
+                val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
+                activeWorkspaceId = selected.id
+                persistWorkspaces()
+                loadData(selected.id)
+            }
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val initial = Workspace(name = "My Universe")
+            workspaces = listOf(initial)
+            activeWorkspaceId = initial.id
+            persistWorkspaces()
+            loadData(initial.id)
+        }
+    }
+
+    fun createWorkspace(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val created = Workspace(name = cleanName)
+        workspaces = (workspaces + created).sortedBy { it.name.lowercase() }
+        activeWorkspaceId = created.id
+        prefs.edit()
+            .putString("workspace_data_" + created.id, "[]")
+            .putString("workspace_relationships_" + created.id, "[]")
+            .apply()
+        persistWorkspaces()
+        loadData(created.id)
+        clearWorkspaceNavigation()
+        newWorkspaceName = ""
+        showCreateWorkspaceDialog = false
+    }
+
+    fun renameActiveWorkspace(name: String) {
+        val cleanName = name.trim()
+        val currentId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        if (cleanName.isEmpty()) return
+        if (workspaces.any { it.id != currentId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A workspace with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        workspaces = workspaces.map { if (it.id == currentId) it.copy(name = cleanName) else it }
+            .sortedBy { it.name.lowercase() }
+        persistWorkspaces()
+        showRenameWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun deleteActiveWorkspace() {
+        val targetId = workspaceActionTargetId ?: activeWorkspaceId ?: return
+        val current = workspaces.firstOrNull { it.id == targetId } ?: return
+        if (workspaces.size <= 1 || deleteWorkspaceConfirmation != current.name) return
+        prefs.edit()
+            .remove("workspace_data_" + current.id)
+            .remove("workspace_relationships_" + current.id)
+            .apply()
+        workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
+        if (activeWorkspaceId == current.id) {
+            val next = workspaces.first()
+            activeWorkspaceId = next.id
+            loadData(next.id)
+            clearWorkspaceNavigation()
+        }
+        persistWorkspaces()
+        deleteWorkspaceConfirmation = ""
+        showDeleteWorkspaceDialog = false
+        workspaceActionTargetId = null
+    }
+
+    fun renameNode(nodes: MutableList<Node>, targetId: String, newTitle: String): Boolean {
+        for (node in nodes) { if (node.id == targetId) { node.title = newTitle; return true }; if (renameNode(node.nodes, targetId, newTitle)) return true }
+        return false
+    }
+
+    fun findNode(nodes: List<Node>, targetId: String): Node? {
+        for (node in nodes) {
+            if (node.id == targetId) return node
+            val found = findNode(node.nodes, targetId)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    fun openItemReference(reference: ItemReference) {
+        selectedPkgId = reference.packageId
+        currentPathIds = reference.nodePathIds
+        searchQuery = ""
+        selectionMode = false
+        selectedNodeIds = emptySet()
+    }
+
+    fun savePendingContentLink(targetItemId: String) {
+        val sourceItemId = pendingContentLinkItemId ?: return
+        val phrase = pendingContentLinkPhrase
+        if (sourceItemId == targetItemId || phrase.isBlank()) return
+        val newLink = ContentLink(
+            phrase = phrase,
+            targetItemId = targetItemId,
+            occurrence = pendingContentLinkOccurrence
+        )
+        val root = packages.firstOrNull { it.id == sourceItemId }
+        if (root != null) {
+            root.contentLinks = (root.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        } else {
+            val owner = packages.firstOrNull { findNode(it.nodes, sourceItemId) != null } ?: return
+            val node = findNode(owner.nodes, sourceItemId) ?: return
+            node.contentLinks = (node.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        }
+        saveData()
+        showContentLinkPicker = false
+        pendingContentLinkItemId = null
+        pendingContentLinkPhrase = ""
+        contentLinkSearch = ""
+    }
+
+    fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
+        editingRelationshipId = existing?.id
+        relationshipSourceIsCurrent = existing == null || existing.sourceItemId == currentItemId
+        relationshipTargetId = existing?.let {
+            if (it.sourceItemId == currentItemId) it.targetItemId else it.sourceItemId
+        }
+        relationshipTargetSearch = relationshipTargetId?.let { target ->
+            itemReferences.firstOrNull { it.id == target }?.title
+        } ?: ""
+        relationshipLabelDraft = existing?.label ?: ""
+        relationshipDescriptionDraft = existing?.description ?: ""
+        relationshipIsDirectional = existing?.isDirectional ?: true
+        showRelationshipDialog = true
+    }
+
+    fun saveRelationship(currentItemId: String) {
+        val targetId = relationshipTargetId ?: return
+        val cleanLabel = relationshipLabelDraft.trim()
+        if (cleanLabel.isEmpty() || targetId == currentItemId) return
+        val existing = editingRelationshipId?.let { id -> relationships.firstOrNull { it.id == id } }
+        val sourceId = if (relationshipSourceIsCurrent) currentItemId else targetId
+        val destinationId = if (relationshipSourceIsCurrent) targetId else currentItemId
+        val updated = if (existing != null) {
+            relationships.map { relationship ->
+                if (relationship.id == existing.id) {
+                    relationship.copy(
+                        sourceItemId = sourceId,
+                        targetItemId = destinationId,
+                        label = cleanLabel,
+                        description = relationshipDescriptionDraft.trim(),
+                        isDirectional = relationshipIsDirectional
+                    )
+                } else relationship
+            }
+        } else {
+            relationships + ItemRelationship(
+                sourceItemId = sourceId,
+                targetItemId = destinationId,
+                label = cleanLabel,
+                description = relationshipDescriptionDraft.trim(),
+                isDirectional = relationshipIsDirectional
+            )
+        }
+        relationships = updated
+        saveRelationships()
+        showRelationshipDialog = false
+        editingRelationshipId = null
+        relationshipTargetSearch = ""
+        relationshipTargetId = null
+        relationshipLabelDraft = ""
+        relationshipDescriptionDraft = ""
+        relationshipIsDirectional = true
+        relationshipSourceIsCurrent = true
+    }
+
+    fun parseAndImport(text: String) {
+        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
+        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val stack = mutableListOf<Pair<Int, Node>>()
+        for (i in 1 until lines.size) {
+            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
+            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
+            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
+            val newNode = Node(title = title)
+            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
+            stack.add(Pair(indent, newNode))
+        }
+        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(Unit) { initializeWorkspaces() }
+
+    val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
+                val list = mutableListOf<LibraryPackage>()
+                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
+                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let {
+            try {
+                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
+                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
+                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) { e.printStackTrace() }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Box {
+                        TextButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
+                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
+                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                switchWorkspace(workspace.id)
+                                            },
+                                            onLongClick = {
+                                                if (isEditMode) {
+                                                    showWorkspaceMenu = false
+                                                    workspaceActionTargetId = workspace.id
+                                                    showWorkspaceActions = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Text(
+                                        workspace.name,
+                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            if (isEditMode) {
+                                Divider()
+                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
+                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = {
+                    TextButton(onClick = {
+                        val enteringEditMode = !isEditMode
+                        isEditMode = enteringEditMode
+                        if (!enteringEditMode) {
+                            selectionMode = false
+                            selectedNodeIds = emptySet()
+                            showHomeActionsMenu = false
+                            showAddCollectionDialog = false
+                            showAddNodeDialog = false
+                            showPasteDialog = false
+                        }
+                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                    if (selectedPkgId != null) {
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (selectionMode) {
+                BottomAppBar {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedNodeIds.size == 1) {
+                                TextButton(onClick = {
+                                    val targetId = selectedNodeIds.first()
+                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
+                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
+                            }
+                            TextButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
+                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            
+                            TextButton(onClick = {
+                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
+                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
+                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
+                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(
+                    if (selectedPkgId == null || selectedPkg == null) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    }
+                )
+                .padding(horizontal = if (selectedPkgId == null || selectedPkg == null) 16.dp else 0.dp)
+        ) {
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.height(16.dp))
+                if (isEditMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            enabled = isEditMode,
+                            onClick = { if (isEditMode) showAddCollectionDialog = true }
+                        ) { Text("New item") }
+                        Box {
+                            IconButton(onClick = { showHomeActionsMenu = true }) {
+                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeActionsMenu,
+                                onDismissRequest = { showHomeActionsMenu = false }
+                            ) {
+                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    showPasteDialog = true
+                                })
+                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
+                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                })
+                                Divider()
+                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    importLauncher.launch(arrayOf("application/json"))
+                                })
+                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                    showHomeActionsMenu = false
+                                    exportLauncher.launch("library-backup.json")
+                                })
+                            }
+                        }
+                    }
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        FilterChip(selected = searchScope == "all" && searchFilterPkgId == null, onClick = { searchScope = "all"; searchFilterPkgId = null }, label = { Text("All") })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchScope == "concepts", onClick = { searchScope = "concepts"; searchFilterPkgId = null }, label = { Text("Items") })
+                    }
+                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
+                }
+                
+                Spacer(Modifier.height(16.dp))
+                if (searchQuery.isNotBlank()) {
+                    if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
+                    else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(searchResults) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
+                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val filteredPackages = packages.filter { p -> searchFilterPkgId == null || p.id == searchFilterPkgId }
+                    key(refreshCounter) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(filteredPackages) { pkg ->
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                            .padding(vertical = 16.dp)
+                                    ) {
+                                        Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (pkg.subtitle.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (currentPath.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            "‹ Up",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { currentPathIds = currentPathIds.dropLast(1) }.padding(end = 12.dp),
+                            maxLines = 1
+                        )
+                        Text(
+                            selectedPkg!!.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { currentPathIds = emptyList() }.padding(end = 4.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        currentPath.dropLast(1).forEachIndexed { index, node ->
+                            Text(" / ", color = MaterialTheme.colorScheme.outline, fontSize = 13.sp)
+                            Text(
+                                node.title,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { currentPathIds = currentPathIds.take(index + 1) }.padding(end = 4.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+
+                val pageNode = currentPath.lastOrNull()
+                val pageKey = pageNode?.id ?: "root-${selectedPkg!!.id}"
+                val pageTitle = pageNode?.title ?: selectedPkg!!.title
+                val pageSubtitle = pageNode?.subtitle ?: selectedPkg!!.subtitle
+                val pageContent = pageNode?.content ?: selectedPkg!!.content
+                val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
+                val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
+                val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
+                val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
+                val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
+
+                // Compose-owned drafts hold focus/cursor position while the model is autosaved.
+                var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
+                var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
+                var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
+                var pageContentEditor by remember(pageKey) {
+                    mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
+                }
+                var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageContentFormats() {
+                    if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
+                    else selectedPkg!!.contentFormats = pageContentFormatsDraft.toMutableList()
+                    saveData()
+                }
+
+                fun applyPageFormat(format: String) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select text to format.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val alreadyApplied = pageContentFormatsDraft.any {
+                        it.start == start && it.end == end && it.format == format
+                    }
+                    pageContentFormatsDraft = if (alreadyApplied) {
+                        pageContentFormatsDraft.filterNot { it.start == start && it.end == end && it.format == format }
+                    } else {
+                        pageContentFormatsDraft + ContentFormatRange(start, end, format)
+                    }
+                    persistPageContentFormats()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft),
+                        TextRange(start, end)
+                    )
+                }
+
+                fun insertMarkdownTable() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val template = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, template)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val cursor = (start + template.length).coerceAtMost(updatedText.length)
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(cursor)
+                    )
+                }
+
+                fun applyBulletList() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select one or more lines first.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val text = pageContentEditor.text
+                    val blockStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+                    val foundEnd = text.indexOf('\n', end)
+                    val blockEnd = if (foundEnd < 0) text.length else foundEnd
+                    val block = text.substring(blockStart, blockEnd)
+                    val bulletBlock = block.lines().joinToString("\n") { line ->
+                        if (line.startsWith("• ")) line else "• $line"
+                    }
+                    val updatedText = text.replaceRange(blockStart, blockEnd, bulletBlock)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, text, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(blockStart, (blockStart + bulletBlock.length).coerceAtMost(updatedText.length))
+                    )
+                }
+
+                fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
+                    if (phrase.isBlank() || targetId == currentPageItemId) return
+                    val link = ContentLink(phrase = phrase, targetItemId = targetId, occurrence = occurrence)
+                    val updated = (pageContentLinks.filterNot {
+                        it.phrase == phrase && it.occurrence == occurrence
+                    } + link).toMutableList()
+                    if (pageNode != null) pageNode.contentLinks = updated
+                    else selectedPkg!!.contentLinks = updated
+                    saveData()
+                }
+
+                val selectionStart = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectionEnd = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                val selectedPhrase = if (selectionEnd > selectionStart && selectionEnd <= pageContentEditor.text.length) {
+                    pageContentEditor.text.substring(selectionStart, selectionEnd).trim()
+                } else ""
+                val matchingItemsForSelection = if (selectedPhrase.isBlank()) emptyList() else {
+                    itemReferences.filter {
+                        it.id != currentPageItemId && it.title.equals(selectedPhrase, ignoreCase = true)
+                    }
+                }
+
+                fun openLinkPickerForSelection() {
+                    if (selectedPhrase.isBlank()) return
+                    pendingContentLinkItemId = currentPageItemId
+                    pendingContentLinkPhrase = selectedPhrase
+                    pendingContentLinkOccurrence = countPhraseOccurrencesBefore(
+                        pageContentEditor.text, selectedPhrase, selectionStart
+                    )
+                    contentLinkSearch = ""
+                    showContentLinkPicker = true
+                }
+
+                fun persistPageFields() {
+                    val updated = pageFieldsDraft
+                        .filter { it.first.isNotBlank() }
+                        .toMap()
+                        .toMutableMap()
+                    if (pageNode != null) pageNode.customFields = updated
+                    else selectedPkg!!.customFields = updated
+                    saveData()
+                }
+
+                LazyColumn(state = listState) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 28.dp, bottom = 18.dp)
+                        ) {
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageTitleDraft,
+                                    onValueChange = {
+                                        pageTitleDraft = it
+                                        if (pageNode != null) pageNode.title = it else selectedPkg!!.title = it
+                                        saveData()
+                                    },
+                                    label = { Text("Title") },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                            } else {
+                                Text(
+                                    pageTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            if (isEditMode || pageSubtitleDraft.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageSubtitleDraft,
+                                        onValueChange = {
+                                            pageSubtitleDraft = it
+                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                            saveData()
+                                        },
+                                        label = { Text("Subtitle") },
+                                        placeholder = { Text("Optional summary") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 1,
+                                        maxLines = 3,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        pageSubtitleDraft,
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                                Spacer(Modifier.height(16.dp))
+                                if (isEditMode) {
+                                    OutlinedTextField(
+                                        value = pageContentEditor,
+                                        onValueChange = {
+                                            val updatedFormats = adjustFormatRangesForTextChange(
+                                                pageContentFormatsDraft,
+                                                pageContentEditor.text,
+                                                it.text
+                                            )
+                                            pageContentDraft = it.text
+                                            pageContentFormatsDraft = updatedFormats
+                                            if (pageNode != null) {
+                                                pageNode.content = it.text
+                                                pageNode.contentFormats = updatedFormats.toMutableList()
+                                            } else {
+                                                selectedPkg!!.content = it.text
+                                                selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                                            }
+                                            pageContentEditor = it.copy(
+                                                annotatedString = buildLinkedContent(it.text, pageContentLinks, updatedFormats)
+                                            )
+                                            saveData()
+                                        },
+                                        label = { Text("Main content") },
+                                        placeholder = { Text("Write here") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 7,
+                                        shape = RoundedCornerShape(0.dp)
+                                    )
+                                    TextButton(onClick = { insertMarkdownTable() }) {
+                                        Text("Insert table")
+                                    }
+                                    if (selectedPhrase.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TextButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            TextButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            TextButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            TextButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            TextButton(onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            TextButton(onClick = { applyBulletList() }) { Text("• List") }
+                                            TextButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
+                                            matchingItemsForSelection.forEach { match ->
+                                                TextButton(onClick = {
+                                                    val occurrence = countPhraseOccurrencesBefore(
+                                                        pageContentEditor.text, selectedPhrase, selectionStart
+                                                    )
+                                                    addPageContentLink(match.id, selectedPhrase, occurrence)
+                                                    pageContentEditor = pageContentEditor.copy(selection = TextRange.Zero)
+                                                }) {
+                                                    Text("Link to ${match.title}")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pageContentLinks.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "Linked phrases",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        pageContentLinks.forEach { link ->
+                                            val destination = itemReferences.firstOrNull { it.id == link.targetItemId }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${link.phrase} → ${destination?.title ?: "Unavailable item"}",
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                TextButton(onClick = {
+                                                    pendingContentLinkItemId = currentPageItemId
+                                                    pendingContentLinkPhrase = link.phrase
+                                                    pendingContentLinkOccurrence = link.occurrence
+                                                    contentLinkSearch = ""
+                                                    showContentLinkPicker = true
+                                                }) { Text("Change") }
+                                                TextButton(onClick = {
+                                                    val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
+                                                    if (pageNode != null) pageNode.contentLinks = updated
+                                                    else selectedPkg!!.contentLinks = updated
+                                                    saveData()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
+                                        val tables = parseMarkdownTables(pageContentDraft)
+                                        var contentCursor = 0
+                                        tables.forEach { table ->
+                                            if (table.start > contentCursor) {
+                                                val segment = linkedContent.subSequence(contentCursor, table.start)
+                                                ClickableText(
+                                                    text = segment,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 25.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    onClick = { offset ->
+                                                        segment.getStringAnnotations("linked-item", offset, offset)
+                                                            .firstOrNull()?.let { annotation ->
+                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                            }
+                                                    }
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                val columnCount = (table.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                                                table.rows.forEachIndexed { rowIndex, row ->
+                                                    Row {
+                                                        repeat(columnCount) { columnIndex ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 112.dp)
+                                                                    .weight(1f)
+                                                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                                                    .background(
+                                                                        if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                                                        else MaterialTheme.colorScheme.surface
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                            ) {
+                                                                Text(
+                                                                    row.getOrElse(columnIndex) { "" },
+                                                                    style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                                                    else MaterialTheme.typography.bodyMedium,
+                                                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            contentCursor = table.end
+                                        }
+                                        if (contentCursor < pageContentDraft.length) {
+                                            val segment = linkedContent.subSequence(contentCursor, pageContentDraft.length)
+                                            ClickableText(
+                                                text = segment,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    lineHeight = 25.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                onClick = { offset ->
+                                                    segment.getStringAnnotations("linked-item", offset, offset)
+                                                        .firstOrNull()?.let { annotation ->
+                                                            itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                        }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (isEditMode) {
+                                        TextButton(onClick = {
+                                            var number = pageFieldsDraft.size + 1
+                                            var fieldName = "Field $number"
+                                            while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
+                                                number++
+                                                fieldName = "Field $number"
+                                            }
+                                            pageFieldsDraft = pageFieldsDraft + (fieldName to "")
+                                            persistPageFields()
+                                        }) { Text("Add field") }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                pageFieldsDraft.forEachIndexed { index, field ->
+                                    if (isEditMode) {
+                                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                            OutlinedTextField(
+                                                value = field.first,
+                                                onValueChange = { newName ->
+                                                    if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
+                                                        Toast.makeText(context, "Field names must be unique.", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = newName to it[index].second }
+                                                        persistPageFields()
+                                                    }
+                                                },
+                                                label = { Text("Field name") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(0.dp)
+                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = field.second,
+                                                    onValueChange = { newValue ->
+                                                        pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
+                                                        persistPageFields()
+                                                    },
+                                                    label = { Text("Value") },
+                                                    modifier = Modifier.weight(1f),
+                                                    shape = RoundedCornerShape(0.dp)
+                                                )
+                                                TextButton(onClick = {
+                                                    pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
+                                                    persistPageFields()
+                                                }) { Text("Remove") }
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    field.first,
+                                                    modifier = Modifier.weight(0.38f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    field.second,
+                                                    modifier = Modifier.weight(0.62f),
+                                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 23.sp),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val pageRelationships = relationships.filter {
+                                it.sourceItemId == currentItemId || it.targetItemId == currentItemId
+                            }
+
+                            if (pageRelationships.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Relationships",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode) {
+                                        TextButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                            Text("Add")
+                                        }
+                                    }
+                                }
+                                pageRelationships.forEach { relationship ->
+                                    val isSource = relationship.sourceItemId == currentItemId
+                                    val otherItemId = if (isSource) relationship.targetItemId else relationship.sourceItemId
+                                    val otherItem = itemReferences.firstOrNull { it.id == otherItemId }
+                                    if (otherItem != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { openItemReference(otherItem) }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val relationshipText = when {
+                                                    !relationship.isDirectional -> "${relationship.label}  —  ${otherItem.title}"
+                                                    isSource -> "${relationship.label}  →  ${otherItem.title}"
+                                                    else -> "${otherItem.title}  →  ${relationship.label}  →  this item"
+                                                }
+                                                Text(
+                                                    relationshipText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (relationship.description.isNotBlank()) {
+                                                    Spacer(Modifier.height(3.dp))
+                                                    Text(
+                                                        relationship.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                TextButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                    Text("Edit")
+                                                }
+                                                TextButton(onClick = {
+                                                    relationships = relationships.filterNot { it.id == relationship.id }
+                                                    saveRelationships()
+                                                }) {
+                                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            } else {
+                                                Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                            }
+                                        }
+                                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                    }
+                                }
+                            }
+
+                            if (pageChildren.isNotEmpty() || isEditMode) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "Items",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isEditMode && !selectionMode) TextButton(onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) TextButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                    itemsIndexed(pageChildren.toList(), key = { _, node -> node.id }) { index, node ->
+                        NodeRow(node, 0, index, pageChildren.size, isEditMode, selectionMode, selectedNodeIds,
+                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
+                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                                } else {
+                                    currentPathIds = currentPathIds + node.id
+                                }
+                            },
+                            onMove = { from, to ->
+                                if (to in pageChildren.indices) {
+                                    val moved = pageChildren.removeAt(from)
+                                    pageChildren.add(to, moved)
+                                    saveData()
+                                }
+                            },
+                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreateWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateWorkspaceDialog = false },
+            title = { Text("New workspace") },
+            text = {
+                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showWorkspaceActions) {
+        val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
+        AlertDialog(
+            onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
+            title = { Text(targetWorkspace?.name ?: "Workspace") },
+            text = { Text("What would you like to do with this workspace?") },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        renameWorkspaceName = targetWorkspace?.name ?: ""
+                        showWorkspaceActions = false
+                        showRenameWorkspaceDialog = true
+                    }) { Text("Rename") }
+                    TextButton(
+                        enabled = workspaces.size > 1,
+                        onClick = {
+                            deleteWorkspaceConfirmation = ""
+                            showWorkspaceActions = false
+                            showDeleteWorkspaceDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Delete") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showRenameWorkspaceDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameWorkspaceDialog = false },
+            title = { Text("Rename workspace") },
+            text = {
+                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+            },
+            confirmButton = { TextButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showDeleteWorkspaceDialog) {
+        val workspaceToDelete = activeWorkspace
+        AlertDialog(
+            onDismissRequest = { showDeleteWorkspaceDialog = false },
+            title = { Text("Delete workspace permanently?") },
+            text = {
+                Column {
+                    Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
+                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
+                    onClick = { deleteActiveWorkspace() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete permanently") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showContentLinkPicker) {
+        val sourceItemId = pendingContentLinkItemId
+        val filteredLinkTargets = itemReferences.filter { reference ->
+            reference.id != sourceItemId &&
+                (contentLinkSearch.isBlank() ||
+                    reference.title.contains(contentLinkSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(contentLinkSearch, ignoreCase = true))
+        }.take(50)
+        AlertDialog(
+            onDismissRequest = { showContentLinkPicker = false },
+            title = { Text("Link selected text") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "\"${pendingContentLinkPhrase}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = contentLinkSearch,
+                        onValueChange = { contentLinkSearch = it },
+                        label = { Text("Find destination item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredLinkTargets.forEach { reference ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { savePendingContentLink(reference.id) }
+                                    .padding(horizontal = 4.dp, vertical = 10.dp)
+                            ) {
+                                Text(reference.title, fontWeight = FontWeight.Medium)
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRelationshipDialog) {
+        val filteredRelationshipTargets = itemReferences.filter { reference ->
+            reference.id != (currentPath.lastOrNull()?.id ?: selectedPkgId) &&
+                (relationshipTargetSearch.isBlank() ||
+                    reference.title.contains(relationshipTargetSearch, ignoreCase = true) ||
+                    reference.breadcrumb.contains(relationshipTargetSearch, ignoreCase = true))
+        }.take(40)
+        val currentRelationshipItemId = currentPath.lastOrNull()?.id ?: selectedPkgId.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showRelationshipDialog = false; editingRelationshipId = null },
+            title = { Text(if (editingRelationshipId == null) "Add relationship" else "Edit relationship") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = relationshipTargetSearch,
+                        onValueChange = {
+                            relationshipTargetSearch = it
+                            relationshipTargetId = null
+                        },
+                        label = { Text("Find item") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 170.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        filteredRelationshipTargets.forEach { reference ->
+                            val selected = relationshipTargetId == reference.id
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                    .clickable {
+                                        relationshipTargetId = reference.id
+                                        relationshipTargetSearch = reference.title
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    reference.title,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    reference.breadcrumb,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = relationshipLabelDraft,
+                        onValueChange = { relationshipLabelDraft = it },
+                        label = { Text("Relationship type") },
+                        placeholder = { Text("e.g. depends on, contains, influences") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = relationshipDescriptionDraft,
+                        onValueChange = { relationshipDescriptionDraft = it },
+                        label = { Text("Description (optional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Directional", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = relationshipIsDirectional,
+                            onCheckedChange = { relationshipIsDirectional = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = relationshipTargetId != null &&
+                        relationshipTargetId != currentRelationshipItemId &&
+                        relationshipLabelDraft.isNotBlank(),
+                    onClick = { saveRelationship(currentRelationshipItemId) }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showFilterDialog) {
+        val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
+            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { TextButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+        )
+    }
+    
+    if (showTransferDialog && selectedPkg != null) {
+        val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
+        val currentTargetPath = if (currentTargetPkg != null) {
+            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
+            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
+            p
+        } else emptyList()
+        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+
+        AlertDialog(
+            onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
+            text = {
+                Column {
+                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    if (currentTargetPkg != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                            TextButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = {
+                                val extracted = mutableListOf<Node>()
+                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
+                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                                }
+                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
+                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
+                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
+                            }) { Text("Transfer Here") }
+                        }
+                        Divider()
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        if (currentTargetPkg == null) {
+                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredPkgs) { pkg -> TextButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        } else {
+                            val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            items(filteredNodes) { node -> TextButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                        }
+                    }
+                }
+            }, confirmButton = {}, dismissButton = { TextButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            confirmButton = { TextButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showRenameDialog) {
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddNodeDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showAddCollectionDialog && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
+            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
+    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
+    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
+    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
+    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
+    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
+        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
+        }
+        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
+            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
+                if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    })
+                }
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+fun countNodes(nodes: List<Node>): Int {
+    var count = nodes.size
+    nodes.forEach { count += countNodes(it.nodes) }
+    return count
+}
+)) {
+            cursor = open + 1
+            continue
+        }
+        val formula = text.substring(open + 1, close).trim()
+        if (formula.isNotEmpty()) blocks.add(InlineMathBlock(open, close + 1, formula))
+        cursor = close + 1
+    }
+    return blocks
+}
+
+fun toReadableMath(source: String): String {
+    val greek = mapOf(
+        "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ",
+        "epsilon" to "ε", "varepsilon" to "ϵ", "zeta" to "ζ", "eta" to "η",
+        "theta" to "θ", "vartheta" to "ϑ", "iota" to "ι", "kappa" to "κ",
+        "lambda" to "λ", "mu" to "μ", "nu" to "ν", "xi" to "ξ", "omicron" to "ο",
+        "pi" to "π", "varpi" to "ϖ", "rho" to "ρ", "varrho" to "ϱ",
+        "sigma" to "σ", "varsigma" to "ς", "tau" to "τ", "upsilon" to "υ",
+        "phi" to "φ", "varphi" to "ϕ", "chi" to "χ", "psi" to "ψ", "omega" to "ω",
+        "Gamma" to "Γ", "Delta" to "Δ", "Theta" to "Θ", "Lambda" to "Λ",
+        "Xi" to "Ξ", "Pi" to "Π", "Sigma" to "Σ", "Upsilon" to "Υ",
+        "Phi" to "Φ", "Psi" to "Ψ", "Omega" to "Ω"
+    )
+    val symbols = mapOf(
+        "times" to "×", "cdot" to "·", "div" to "÷", "pm" to "±", "mp" to "∓",
+        "neq" to "≠", "ne" to "≠", "leq" to "≤", "le" to "≤", "geq" to "≥", "ge" to "≥",
+        "approx" to "≈", "equiv" to "≡", "infty" to "∞", "sum" to "∑", "prod" to "∏",
+        "int" to "∫", "oint" to "∮", "partial" to "∂", "nabla" to "∇",
+        "rightarrow" to "→", "to" to "→", "leftarrow" to "←", "leftrightarrow" to "↔",
+        "Rightarrow" to "⇒", "Leftarrow" to "⇐", "Leftrightarrow" to "⇔",
+        "forall" to "∀", "exists" to "∃", "in" to "∈", "notin" to "∉",
+        "subset" to "⊂", "subseteq" to "⊆", "supset" to "⊃", "supseteq" to "⊇",
+        "cup" to "∪", "cap" to "∩", "emptyset" to "∅", "therefore" to "∴",
+        "because" to "∵", "angle" to "∠", "degree" to "°", "circ" to "°",
+        "ldots" to "…", "cdots" to "⋯", "Re" to "ℜ", "Im" to "ℑ"
+    )
+    val superscripts = mapOf(
+        '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+        '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+        '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+        'n' to 'ⁿ', 'i' to 'ⁱ'
+    )
+    val subscripts = mapOf(
+        '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+        '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+        '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
+        'i' to 'ᵢ', 'j' to 'ⱼ', 'n' to 'ₙ', 'x' to 'ₓ'
+    )
+
+    var result = source
+    result = result.replace(Regex("""\\(?:dfrac|tfrac|frac)\{([^{}]*)\}\{([^{}]*)\}""")) {
+        "(\${it.groupValues[1]})⁄(\${it.groupValues[2]})"
+    }
+    result = result.replace(Regex("""\\sqrt(?:\[(\d+)\])?\{([^{}]*)\}""")) {
+        val index = it.groupValues[1]
+        (if (index.isBlank()) "√" else "root[$index]") + "(\${it.groupValues[2]})"
+    }
+    result = result.replace(Regex("""\\(?:text|mathrm|operatorname)\{([^{}]*)\}""")) { it.groupValues[1] }
+    result = result.replace(Regex("""\\mathbb\{([A-Z])\}""")) {
+        mapOf("N" to "ℕ", "Z" to "ℤ", "Q" to "ℚ", "R" to "ℝ", "C" to "ℂ")
+            .getOrDefault(it.groupValues[1], it.groupValues[1])
+    }
+    result = result.replace(Regex("""\^\{([^{}]+)\}""")) {
+        it.groupValues[1].map { ch -> superscripts[ch] ?: ch }.joinToString("")
+    }
+    result = result.replace(Regex("""_\{([^{}]+)\}""")) {
+        it.groupValues[1].map { ch -> subscripts[ch] ?: ch }.joinToString("")
+    }
+    result = result.replace(Regex("""\^([0-9])""")) {
+        superscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
+    }
+    result = result.replace(Regex("""_([0-9])""")) {
+        subscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
+    }
+    result = result.replace(Regex("""\\([A-Za-z]+)""")) {
+        greek[it.groupValues[1]] ?: symbols[it.groupValues[1]] ?: it.groupValues[1]
+    }
+    result = result.replace("\\left", "").replace("\\right", "")
+        .replace("\\,", " ").replace("\\;", " ").replace("\\quad", "   ")
+        .replace("\\%", "%").replace("\\_", "_")
+        .replace("{", "").replace("}", "")
+    return result.trim()
+}
+
+
 fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
     val lines = text.split('\n')
     val offsets = IntArray(lines.size)
