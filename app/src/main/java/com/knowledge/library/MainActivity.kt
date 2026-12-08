@@ -1,6 +1,14 @@
 package com.knowledgelibrary
 
 import android.os.Bundle
+import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.FileOutputStream
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -425,6 +433,28 @@ FINAL INSTRUCTION
 Analyze the user-provided file(s) and produce a comprehensive, deeply hierarchical, source-grounded Knowledge Outline. Start immediately with the unnumbered root topic when the source is accessible and sufficient. Prioritize source fidelity, independent concept separation, accurate hierarchy, meaningful coverage, local numbering, exact four-space indentation, and validation. Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
 """
 
+data class ContentImage(
+    val id: String = UUID.randomUUID().toString(),
+    val fileName: String,
+    val displayName: String,
+    val mimeType: String = "image/jpeg"
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("fileName", fileName)
+        .put("displayName", displayName)
+        .put("mimeType", mimeType)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentImage(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            fileName = obj.optString("fileName", ""),
+            displayName = obj.optString("displayName", "Image"),
+            mimeType = obj.optString("mimeType", "image/jpeg")
+        )
+    }
+}
+
 data class ContentLink(
     val id: String = UUID.randomUUID().toString(),
     val phrase: String,
@@ -829,6 +859,51 @@ fun RichContentRenderer(
 }
 
 
+@Composable
+fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Unit)? = null) {
+    val bitmap = remember(file.absolutePath, file.lastModified()) {
+        if (!file.exists()) null else runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 1400 || bounds.outHeight / sample > 1400) sample *= 2
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+            )?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = image.displayName,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(2.dp)),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Text(
+                "Image unavailable: undefined",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                image.displayName,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove") }
+        }
+    }
+}
+
 data class ContentFormatRange(
     val start: Int,
     val end: Int,
@@ -890,7 +965,8 @@ data class Node(
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
-    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
+    var contentImages: MutableList<ContentImage> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -907,8 +983,10 @@ data class Node(
         contentLinks.forEach { links.put(it.toJson()) }
         val formats = JSONArray()
         contentFormats.forEach { formats.put(it.toJson()) }
+        val images = JSONArray()
+        contentImages.forEach { images.put(it.toJson()) }
         return obj.put("nodes", arr).put("customFields", fields)
-            .put("contentLinks", links).put("contentFormats", formats)
+            .put("contentLinks", links).put("contentFormats", formats).put("contentImages", images)
     }
 
     companion object {
@@ -931,6 +1009,10 @@ data class Node(
             val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
                 runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
             }.toMutableList()
+            val imageArray = obj.optJSONArray("contentImages") ?: JSONArray()
+            val contentImages = (0 until imageArray.length()).mapNotNull { index ->
+                runCatching { ContentImage.fromJson(imageArray.getJSONObject(index)) }.getOrNull()
+            }.filter { it.fileName.isNotBlank() }.toMutableList()
             return Node(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled"),
@@ -940,7 +1022,8 @@ data class Node(
                 content = obj.optString("content", ""),
                 customFields = fields,
                 contentLinks = contentLinks,
-                contentFormats = contentFormats
+                contentFormats = contentFormats,
+                contentImages = contentImages
             )
         }
     }
@@ -954,7 +1037,8 @@ data class LibraryPackage(
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
-    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
+    var contentImages: MutableList<ContentImage> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -970,8 +1054,10 @@ data class LibraryPackage(
         contentLinks.forEach { links.put(it.toJson()) }
         val formats = JSONArray()
         contentFormats.forEach { formats.put(it.toJson()) }
+        val images = JSONArray()
+        contentImages.forEach { images.put(it.toJson()) }
         return obj.put("nodes", arr).put("customFields", fields)
-            .put("contentLinks", links).put("contentFormats", formats)
+            .put("contentLinks", links).put("contentFormats", formats).put("contentImages", images)
     }
 
     companion object {
@@ -994,6 +1080,10 @@ data class LibraryPackage(
             val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
                 runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
             }.toMutableList()
+            val imageArray = obj.optJSONArray("contentImages") ?: JSONArray()
+            val contentImages = (0 until imageArray.length()).mapNotNull { index ->
+                runCatching { ContentImage.fromJson(imageArray.getJSONObject(index)) }.getOrNull()
+            }.filter { it.fileName.isNotBlank() }.toMutableList()
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
@@ -1002,7 +1092,8 @@ data class LibraryPackage(
                 content = obj.optString("content", ""),
                 customFields = fields,
                 contentLinks = contentLinks,
-                contentFormats = contentFormats
+                contentFormats = contentFormats,
+                contentImages = contentImages
             )
         }
     }
@@ -1127,6 +1218,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
     var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
     var isEditMode by remember { mutableStateOf(false) }
+    var pendingImageTargetId by remember { mutableStateOf<String?>(null) }
+    var pendingImagePackageId by remember { mutableStateOf<String?>(null) }
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
@@ -1241,7 +1334,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         content = node.content,
         customFields = node.customFields.toMutableMap(),
         contentLinks = node.contentLinks.toMutableList(),
-        contentFormats = node.contentFormats.toMutableList()
+        contentFormats = node.contentFormats.toMutableList(),
+        contentImages = node.contentImages.toMutableList()
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -1252,7 +1346,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             content = pkg.content,
             customFields = pkg.customFields.toMutableMap(),
             contentLinks = pkg.contentLinks.toMutableList(),
-            contentFormats = pkg.contentFormats.toMutableList()
+            contentFormats = pkg.contentFormats.toMutableList(),
+            contentImages = pkg.contentImages.toMutableList()
         )
     }
 
@@ -1303,6 +1398,28 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         // Replacing each node here caused the active editor to lose its input state.
         packages = packages.toList()
         refreshCounter++
+    }
+
+    fun appendImageToItem(packageId: String, targetId: String, image: ContentImage): Boolean {
+        val pkg = packages.firstOrNull { it.id == packageId } ?: return false
+        if (pkg.id == targetId) {
+            pkg.contentImages.add(image)
+            saveData()
+            return true
+        }
+        fun appendTo(nodes: List<Node>): Boolean {
+            for (node in nodes) {
+                if (node.id == targetId) {
+                    node.contentImages.add(image)
+                    return true
+                }
+                if (appendTo(node.nodes)) return true
+            }
+            return false
+        }
+        val added = appendTo(pkg.nodes)
+        if (added) saveData()
+        return added
     }
 
     fun clearWorkspaceNavigation() {
@@ -1537,6 +1654,56 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     LaunchedEffect(Unit) { initializeWorkspaces() }
 
     val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val targetId = pendingImageTargetId
+            val packageId = pendingImagePackageId
+            var destination: File? = null
+            try {
+                if (targetId == null || packageId == null) error("No item selected")
+                val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                var displayName: String? = null
+                context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) displayName = cursor.getString(nameIndex)
+                    }
+                }
+                val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "jpg"
+                val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+                val fileName = UUID.randomUUID().toString() + "." + extension
+                destination = File(directory, fileName)
+                var totalBytes = 0L
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination!!).use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            totalBytes += count
+                            if (totalBytes > 20L * 1024L * 1024L) error("Images must be 20 MB or smaller")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } ?: error("Could not read selected image")
+                val image = ContentImage(
+                    fileName = fileName,
+                    displayName = displayName?.takeIf { it.isNotBlank() } ?: "Image",
+                    mimeType = mimeType
+                )
+                if (!appendImageToItem(packageId, targetId, image)) error("The item could not be found")
+                Toast.makeText(context, "Image added", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                destination?.delete()
+                Toast.makeText(context, e.message ?: "Could not add image", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingImageTargetId = null
+        pendingImagePackageId = null
+    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
@@ -1822,6 +1989,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
                 val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
                 val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
+                val pageImages = pageNode?.contentImages ?: selectedPkg!!.contentImages
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
@@ -2048,7 +2216,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
-                            if (isEditMode || pageContentDraft.isNotBlank()) {
+                            if (isEditMode || pageContentDraft.isNotBlank() || pageImages.isNotEmpty()) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
                                     OutlinedTextField(
@@ -2086,6 +2254,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         TextButton(onClick = { insertMarkdownTable() }) { Text("Insert table") }
                                         TextButton(onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
                                         TextButton(onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
+                                         TextButton(onClick = {
+                                             pendingImageTargetId = currentPageItemId
+                                             pendingImagePackageId = selectedPkg!!.id
+                                             imagePickerLauncher.launch("image/*")
+                                         }) { Text("Add image") }
                                     }
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
@@ -2162,6 +2335,23 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         )
                                     }
+                                }
+                            }
+
+                            if (pageImages.isNotEmpty()) {
+                                pageImages.forEach { image ->
+                                    AttachmentImagePreview(
+                                        image = image,
+                                        file = File(File(context.filesDir, "attachments"), image.fileName),
+                                        onRemove = if (isEditMode) ({
+                                            if (pageNode != null) {
+                                                pageNode.contentImages = pageNode.contentImages.filterNot { it.id == image.id }.toMutableList()
+                                            } else {
+                                                selectedPkg!!.contentImages = selectedPkg!!.contentImages.filterNot { it.id == image.id }.toMutableList()
+                                            }
+                                            saveData()
+                                        }) else null
+                                    )
                                 }
                             }
 
