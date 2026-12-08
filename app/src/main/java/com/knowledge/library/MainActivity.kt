@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -41,6 +42,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -420,6 +424,84 @@ FINAL INSTRUCTION
 Analyze the user-provided file(s) and produce a comprehensive, deeply hierarchical, source-grounded Knowledge Outline. Start immediately with the unnumbered root topic when the source is accessible and sufficient. Prioritize source fidelity, independent concept separation, accurate hierarchy, meaningful coverage, local numbering, exact four-space indentation, and validation. Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
 """
 
+data class ContentLink(
+    val id: String = UUID.randomUUID().toString(),
+    val phrase: String,
+    val targetItemId: String,
+    val occurrence: Int
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("phrase", phrase)
+        .put("targetItemId", targetItemId)
+        .put("occurrence", occurrence)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentLink(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            phrase = obj.optString("phrase", ""),
+            targetItemId = obj.optString("targetItemId", ""),
+            occurrence = obj.optInt("occurrence", 0)
+        )
+    }
+}
+
+fun findPhraseOccurrence(text: String, phrase: String, occurrence: Int): Int {
+    if (phrase.isBlank() || occurrence < 0) return -1
+    var from = 0
+    var foundAt = -1
+    repeat(occurrence + 1) {
+        foundAt = text.indexOf(phrase, fromIndex = from)
+        if (foundAt >= 0) from = foundAt + phrase.length
+    }
+    return foundAt
+}
+
+fun countPhraseOccurrencesBefore(text: String, phrase: String, offset: Int): Int {
+    if (phrase.isBlank()) return 0
+    var from = 0
+    var count = 0
+    val safeOffset = offset.coerceIn(0, text.length)
+    while (from < safeOffset) {
+        val found = text.indexOf(phrase, fromIndex = from)
+        if (found < 0 || found >= safeOffset) break
+        count++
+        from = found + phrase.length
+    }
+    return count
+}
+
+fun buildLinkedContent(text: String, links: List<ContentLink>): AnnotatedString {
+    val resolved = links.mapNotNull { link ->
+        val start = findPhraseOccurrence(text, link.phrase, link.occurrence)
+        if (start < 0 || start + link.phrase.length > text.length) null
+        else Triple(start, start + link.phrase.length, link.targetItemId)
+    }.sortedBy { it.first }
+
+    return buildAnnotatedString {
+        var cursor = 0
+        resolved.forEach { (start, end, targetId) ->
+            if (start < cursor) return@forEach
+            append(text.substring(cursor, start))
+            val spanStart = length
+            append(text.substring(start, end))
+            val spanEnd = length
+            addStringAnnotation("linked-item", targetId, spanStart, spanEnd)
+            addStyle(
+                SpanStyle(
+                    color = Color(0xFF0F62FE),
+                    textDecoration = TextDecoration.Underline,
+                    fontWeight = FontWeight.Medium
+                ),
+                spanStart,
+                spanEnd
+            )
+            cursor = end
+        }
+        append(text.substring(cursor))
+    }
+}
+
 data class Node(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
@@ -427,7 +509,8 @@ data class Node(
     var isMarked: Boolean = false,
     var subtitle: String = "",
     var content: String = "",
-    var customFields: MutableMap<String, String> = mutableMapOf()
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -440,8 +523,11 @@ data class Node(
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
         customFields.forEach { (key, value) -> fields.put(key, value) }
-        return obj.put("nodes", arr).put("customFields", fields)
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields).put("contentLinks", links)
     }
+
     companion object {
         fun fromJson(obj: JSONObject): Node {
             val arr = obj.optJSONArray("nodes") ?: obj.optJSONArray("children") ?: JSONArray()
@@ -454,6 +540,10 @@ data class Node(
                 val key = keys.next()
                 fields[key] = fieldsObject.optString(key, "")
             }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
             return Node(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled"),
@@ -461,7 +551,8 @@ data class Node(
                 isMarked = obj.optBoolean("isMarked", false),
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
-                customFields = fields
+                customFields = fields,
+                contentLinks = contentLinks
             )
         }
     }
@@ -473,7 +564,8 @@ data class LibraryPackage(
     var nodes: MutableList<Node> = mutableListOf(),
     var subtitle: String = "",
     var content: String = "",
-    var customFields: MutableMap<String, String> = mutableMapOf()
+    var customFields: MutableMap<String, String> = mutableMapOf(),
+    var contentLinks: MutableList<ContentLink> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -485,8 +577,11 @@ data class LibraryPackage(
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
         customFields.forEach { (key, value) -> fields.put(key, value) }
-        return obj.put("nodes", arr).put("customFields", fields)
+        val links = JSONArray()
+        contentLinks.forEach { links.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields).put("contentLinks", links)
     }
+
     companion object {
         fun fromJson(obj: JSONObject): LibraryPackage {
             val arr = obj.optJSONArray("nodes") ?: JSONArray()
@@ -499,13 +594,18 @@ data class LibraryPackage(
                 val key = keys.next()
                 fields[key] = fieldsObject.optString(key, "")
             }
+            val linkArray = obj.optJSONArray("contentLinks") ?: JSONArray()
+            val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
+                runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
-                customFields = fields
+                customFields = fields,
+                contentLinks = contentLinks
             )
         }
     }
@@ -737,7 +837,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         isMarked = node.isMarked,
         subtitle = node.subtitle,
         content = node.content,
-        customFields = node.customFields.toMutableMap()
+        customFields = node.customFields.toMutableMap(),
+        contentLinks = node.contentLinks.toMutableList()
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -746,7 +847,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             nodes = pkg.nodes.map { deepCopy(it) }.toMutableList(),
             subtitle = pkg.subtitle,
             content = pkg.content,
-            customFields = pkg.customFields.toMutableMap()
+            customFields = pkg.customFields.toMutableMap(),
+            contentLinks = pkg.contentLinks.toMutableList()
         )
     }
 
