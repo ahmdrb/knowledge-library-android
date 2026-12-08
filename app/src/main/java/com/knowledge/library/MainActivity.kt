@@ -4787,6 +4787,31 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
+    if (trashDeleteTargetId != null) {
+        val targetId = trashDeleteTargetId
+        AlertDialog(
+            onDismissRequest = { trashDeleteTargetId = null },
+            title = { Text("Delete permanently?") },
+            text = {
+                Text("This item and all of its nested items will be permanently deleted. Attachments that are not used elsewhere will also be removed. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (targetId != null && permanentlyDeleteItem(targetId)) {
+                            Toast.makeText(context, "Item permanently deleted", Toast.LENGTH_SHORT).show()
+                        }
+                        trashDeleteTargetId = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete forever") }
+            },
+            dismissButton = {
+                TextButton(onClick = { trashDeleteTargetId = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showWorkspaceOverview) {
         val overview = calculateWorkspaceStats(packages, relationships, itemTemplates)
         AlertDialog(
@@ -4820,6 +4845,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
+                    WorkspaceOverviewStatRow("In Trash", overview.trashedItems.toString())
                     WorkspaceOverviewStatRow("Top-level collections", overview.topLevelCollections.toString())
                     WorkspaceOverviewStatRow("Nested items", overview.nestedItems.toString())
                     WorkspaceOverviewStatRow("Starred items", overview.starredItems.toString())
@@ -4844,7 +4870,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                     }
                     Text(
-                        "Counts are limited to this workspace. Archived branches include their nested items; attachments include both active and archived items.",
+                        "Counts are limited to this workspace. Archived and trashed entries keep their nested content; attachments include active, archived, and trashed items.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -5443,6 +5469,7 @@ fun NodeRow(
 data class WorkspaceOverviewStats(
     val activeItems: Int = 0,
     val archivedItems: Int = 0,
+    val trashedItems: Int = 0,
     val topLevelCollections: Int = 0,
     val nestedItems: Int = 0,
     val starredItems: Int = 0,
@@ -5461,6 +5488,7 @@ fun calculateWorkspaceStats(
 ): WorkspaceOverviewStats {
     var activeItems = 0
     var archivedItems = 0
+    var trashedItems = 0
     var topLevelCollections = 0
     var nestedItems = 0
     var starredItems = 0
@@ -5475,40 +5503,48 @@ fun calculateWorkspaceStats(
             .forEach { tags.add(it.lowercase()) }
     }
 
-    fun collectNode(node: Node, parentArchived: Boolean) {
+    fun collectNode(node: Node, parentArchived: Boolean, parentDeleted: Boolean) {
+        val deleted = parentDeleted || node.isDeleted
         val archived = parentArchived || node.isArchived
-        if (archived) {
-            archivedItems++
-        } else {
-            activeItems++
-            nestedItems++
-            if (node.isMarked) starredItems++
-            collectTags(node.tags)
+        if (node.isDeleted) trashedItems++
+        if (!deleted) {
+            if (archived) {
+                archivedItems++
+            } else {
+                activeItems++
+                nestedItems++
+                if (node.isMarked) starredItems++
+                collectTags(node.tags)
+            }
         }
         images += node.contentImages.size
         files += node.contentFiles.size
         if (node.lastEditedAt > lastEditedAt) lastEditedAt = node.lastEditedAt
-        node.nodes.forEach { child -> collectNode(child, archived) }
+        node.nodes.forEach { child -> collectNode(child, archived, deleted) }
     }
 
     packages.forEach { pkg ->
-        if (pkg.isArchived) {
-            archivedItems++
-        } else {
-            activeItems++
-            topLevelCollections++
-            if (pkg.isMarked) starredItems++
-            collectTags(pkg.tags)
+        if (pkg.isDeleted) trashedItems++
+        if (!pkg.isDeleted) {
+            if (pkg.isArchived) {
+                archivedItems++
+            } else {
+                activeItems++
+                topLevelCollections++
+                if (pkg.isMarked) starredItems++
+                collectTags(pkg.tags)
+            }
         }
         images += pkg.contentImages.size
         files += pkg.contentFiles.size
         if (pkg.lastEditedAt > lastEditedAt) lastEditedAt = pkg.lastEditedAt
-        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived) }
+        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived, pkg.isDeleted) }
     }
 
     return WorkspaceOverviewStats(
         activeItems = activeItems,
         archivedItems = archivedItems,
+        trashedItems = trashedItems,
         topLevelCollections = topLevelCollections,
         nestedItems = nestedItems,
         starredItems = starredItems,
