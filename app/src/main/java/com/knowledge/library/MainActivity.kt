@@ -453,7 +453,11 @@ data class ContentImage(
     companion object {
         fun fromJson(obj: JSONObject) = ContentImage(
             id = obj.optString("id", UUID.randomUUID().toString()),
-            fileName = obj.optString("fileName", ""),
+            fileName = obj.optString("fileName", "").let { name ->
+                if (name.isNotBlank() && name == File(name).name &&
+                    !name.contains("..") && name.matches(Regex("[A-Za-z0-9._-]+"))
+                ) name else ""
+            },
             displayName = obj.optString("displayName", "Image"),
             mimeType = obj.optString("mimeType", "image/jpeg")
         )
