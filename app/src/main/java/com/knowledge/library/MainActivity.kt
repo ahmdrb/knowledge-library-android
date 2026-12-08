@@ -451,7 +451,7 @@ fun findPhraseOccurrence(text: String, phrase: String, occurrence: Int): Int {
     var from = 0
     var foundAt = -1
     repeat(occurrence + 1) {
-        foundAt = text.indexOf(phrase, fromIndex = from)
+        foundAt = text.indexOf(phrase, startIndex = from)
         if (foundAt >= 0) from = foundAt + phrase.length
     }
     return foundAt
@@ -463,7 +463,7 @@ fun countPhraseOccurrencesBefore(text: String, phrase: String, offset: Int): Int
     var count = 0
     val safeOffset = offset.coerceIn(0, text.length)
     while (from < safeOffset) {
-        val found = text.indexOf(phrase, fromIndex = from)
+        val found = text.indexOf(phrase, startIndex = from)
         if (found < 0 || found >= safeOffset) break
         count++
         from = found + phrase.length
@@ -1552,7 +1552,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     )
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
