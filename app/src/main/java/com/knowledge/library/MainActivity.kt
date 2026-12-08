@@ -2380,6 +2380,95 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         return false
     }
 
+    fun setItemDeleted(itemId: String, deleted: Boolean): Boolean {
+        val root = packages.firstOrNull { it.id == itemId }
+        val timestamp = if (deleted) System.currentTimeMillis() else 0L
+        if (root != null) {
+            root.isDeleted = deleted
+            root.deletedAt = timestamp
+            saveData(markAsEdited = false)
+            return true
+        }
+        packages.forEach { owner ->
+            val node = findNode(owner.nodes, itemId)
+            if (node != null) {
+                node.isDeleted = deleted
+                node.deletedAt = timestamp
+                saveData(markAsEdited = false)
+                return true
+            }
+        }
+        return false
+    }
+
+    fun permanentlyDeleteItem(itemId: String): Boolean {
+        val attachmentNames = linkedSetOf<String>()
+        val removedIds = linkedSetOf<String>()
+        fun collectNode(node: Node) {
+            removedIds.add(node.id)
+            node.contentImages.forEach { attachmentNames.add(it.fileName) }
+            node.contentFiles.forEach { attachmentNames.add(it.fileName) }
+            node.nodes.forEach { child -> collectNode(child) }
+        }
+        val root = packages.firstOrNull { it.id == itemId }
+        if (root != null) {
+            removedIds.add(root.id)
+            root.contentImages.forEach { attachmentNames.add(it.fileName) }
+            root.contentFiles.forEach { attachmentNames.add(it.fileName) }
+            root.nodes.forEach { child -> collectNode(child) }
+            packages = packages.filterNot { it.id == itemId }
+        } else {
+            var found = false
+            fun removeFrom(nodes: MutableList<Node>): Boolean {
+                val target = nodes.firstOrNull { it.id == itemId }
+                if (target != null) {
+                    collectNode(target)
+                    nodes.remove(target)
+                    return true
+                }
+                for (node in nodes) {
+                    if (removeFrom(node.nodes)) return true
+                }
+                return false
+            }
+            for (owner in packages) {
+                if (removeFrom(owner.nodes)) {
+                    found = true
+                    break
+                }
+            }
+            if (!found) return false
+        }
+
+        relationships = relationships.filterNot {
+            removedIds.contains(it.sourceItemId) || removedIds.contains(it.targetItemId)
+        }
+
+        val remainingNames = linkedSetOf<String>()
+        packages.forEach { pkg ->
+            pkg.contentImages.forEach { remainingNames.add(it.fileName) }
+            pkg.contentFiles.forEach { remainingNames.add(it.fileName) }
+            fun collectRemaining(nodes: List<Node>) {
+                nodes.forEach { node ->
+                    node.contentImages.forEach { remainingNames.add(it.fileName) }
+                    node.contentFiles.forEach { remainingNames.add(it.fileName) }
+                    collectRemaining(node.nodes)
+                }
+            }
+            collectRemaining(pkg.nodes)
+        }
+        val attachmentDir = File(context.filesDir, "attachments")
+        attachmentNames.filter { it.isNotBlank() && !remainingNames.contains(it) }
+            .forEach { name ->
+                if (name == File(name).name && !name.contains("..")) {
+                    File(attachmentDir, name).delete()
+                }
+            }
+        saveData(markAsEdited = false)
+        saveRelationships()
+        return true
+    }
+
     fun openItemReference(reference: ItemReference) {
         markItemOpened(reference.id)
         selectedPkgId = reference.packageId
