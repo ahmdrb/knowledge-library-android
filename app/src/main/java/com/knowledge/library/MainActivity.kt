@@ -1072,6 +1072,7 @@ data class Node(
     var nodes: MutableList<Node> = mutableListOf(),
     var isMarked: Boolean = false,
     var lastOpenedAt: Long = 0L,
+    var lastEditedAt: Long = 0L,
     var subtitle: String = "",
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
@@ -1086,6 +1087,7 @@ data class Node(
             .put("title", title)
             .put("isMarked", isMarked)
             .put("lastOpenedAt", lastOpenedAt)
+            .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
         val arr = JSONArray()
@@ -1139,6 +1141,7 @@ data class Node(
                 nodes = childNodes,
                 isMarked = obj.optBoolean("isMarked", false),
                 lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
+                lastEditedAt = obj.optLong("lastEditedAt", 0L),
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
                 customFields = fields,
@@ -1156,6 +1159,7 @@ data class LibraryPackage(
     var title: String = "",
     var isMarked: Boolean = false,
     var lastOpenedAt: Long = 0L,
+    var lastEditedAt: Long = 0L,
     var nodes: MutableList<Node> = mutableListOf(),
     var subtitle: String = "",
     var content: String = "",
@@ -1171,6 +1175,7 @@ data class LibraryPackage(
             .put("title", title)
             .put("isMarked", isMarked)
             .put("lastOpenedAt", lastOpenedAt)
+            .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
         val arr = JSONArray()
@@ -1223,6 +1228,7 @@ data class LibraryPackage(
                 title = obj.optString("title", "Untitled Item"),
                 isMarked = obj.optBoolean("isMarked", false),
                 lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
+                lastEditedAt = obj.optLong("lastEditedAt", 0L),
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
@@ -1293,7 +1299,13 @@ data class SearchResult(
     val pathNames: List<String>,
     val matchingAttachments: List<String> = emptyList(),
     val isStarred: Boolean = false,
-    val lastOpenedAt: Long = 0L
+    val lastOpenedAt: Long = 0L,
+    val lastEditedAt: Long = 0L
+)
+
+data class UpdatedItemResult(
+    val reference: ItemReference,
+    val lastEditedAt: Long
 )
 
 data class RecentItemResult(
@@ -1423,6 +1435,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showRecentOnly by remember { mutableStateOf(false) }
+    var showRecentlyEditedOnly by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
@@ -1463,6 +1476,41 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         results.sortedByDescending { it.lastOpenedAt }.take(40)
     }
     
+    val recentlyEditedResults = remember(refreshCounter, packages, itemReferences) {
+        val results = mutableListOf<UpdatedItemResult>()
+        packages.forEach { pkg ->
+            if (pkg.lastEditedAt > 0L) {
+                results.add(
+                    UpdatedItemResult(
+                        ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title),
+                        pkg.lastEditedAt
+                    )
+                )
+            }
+            fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    if (node.lastEditedAt > 0L) {
+                        results.add(
+                            UpdatedItemResult(
+                                ItemReference(
+                                    node.id,
+                                    node.title,
+                                    pkg.id,
+                                    ancestors + node.id,
+                                    (parentNames + node.title).joinToString(" / ")
+                                ),
+                                node.lastEditedAt
+                            )
+                        )
+                    }
+                    traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                }
+            }
+            traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        results.sortedByDescending { it.lastEditedAt }.take(40)
+    }
+
     var selectionMode by remember { mutableStateOf(false) }
     var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
     
@@ -1520,7 +1568,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         results
     }
 
-    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly) {
+    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -1576,7 +1624,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pathNames = pathNames,
                                 matchingAttachments = matchingAttachments,
                                 isStarred = node.isMarked,
-                                lastOpenedAt = node.lastOpenedAt
+                                lastOpenedAt = node.lastOpenedAt,
+                                lastEditedAt = node.lastEditedAt
                             )
                         )
                     }
@@ -1602,7 +1651,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             pathNames = listOf(pkg.title),
                             matchingAttachments = rootAttachments,
                             isStarred = pkg.isMarked,
-                            lastOpenedAt = pkg.lastOpenedAt
+                            lastOpenedAt = pkg.lastOpenedAt,
+                            lastEditedAt = pkg.lastEditedAt
                         )
                     )
                 }
@@ -1611,6 +1661,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             when {
                 showStarredOnly -> results.filter { it.isStarred }
                 showRecentOnly -> results.filter { it.lastOpenedAt > 0L }
+                showRecentlyEditedOnly -> results.filter { it.lastEditedAt > 0L }
                 else -> results
             }
         }
@@ -1627,6 +1678,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
         isMarked = node.isMarked,
         lastOpenedAt = node.lastOpenedAt,
+        lastEditedAt = node.lastEditedAt,
         subtitle = node.subtitle,
         content = node.content,
         customFields = node.customFields.toMutableMap(),
@@ -1648,7 +1700,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentImages = pkg.contentImages.toMutableList(),
             contentFiles = pkg.contentFiles.toMutableList(),
             isMarked = pkg.isMarked,
-            lastOpenedAt = pkg.lastOpenedAt
+            lastOpenedAt = pkg.lastOpenedAt,
+            lastEditedAt = pkg.lastEditedAt
         )
     }
 
@@ -1689,7 +1742,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
-    fun saveData() {
+    fun saveData(markAsEdited: Boolean = true) {
+        if (markAsEdited) {
+            val editedAt = System.currentTimeMillis()
+            val currentNode = currentPath.lastOrNull()
+            if (currentNode != null) {
+                currentNode.lastEditedAt = editedAt
+            } else {
+                selectedPkg?.lastEditedAt = editedAt
+            }
+        }
         val arr = JSONArray()
         packages.forEach { arr.put(it.toJson()) }
         activeWorkspaceId?.let { id ->
@@ -1777,6 +1839,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         searchFilterPkgId = null
         showStarredOnly = false
         showRecentOnly = false
+        showRecentlyEditedOnly = false
         selectionMode = false
         selectedNodeIds = emptySet()
     }
@@ -1900,14 +1963,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val pkg = packages.firstOrNull { it.id == itemId }
         if (pkg != null) {
             pkg.lastOpenedAt = openedAt
-            saveData()
+            saveData(markAsEdited = false)
             return
         }
         for (owner in packages) {
             val node = findNode(owner.nodes, itemId)
             if (node != null) {
                 node.lastOpenedAt = openedAt
-                saveData()
+                saveData(markAsEdited = false)
                 return
             }
         }
@@ -2475,21 +2538,24 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false },
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false },
                             label = { Text("All") }
                         )
                         FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
-                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false },
+                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false },
                             label = { Text("Items") }
                         )
                         FilterChip(
                             selected = showStarredOnly,
                             onClick = {
                                 showStarredOnly = !showStarredOnly
-                                if (showStarredOnly) showRecentOnly = false
+                                if (showStarredOnly) {
+                                    showRecentOnly = false
+                                    showRecentlyEditedOnly = false
+                                }
                                 searchScope = "all"
                             },
                             label = { Text("★ Starred") }
@@ -2498,10 +2564,25 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             selected = showRecentOnly,
                             onClick = {
                                 showRecentOnly = !showRecentOnly
-                                if (showRecentOnly) showStarredOnly = false
+                                if (showRecentOnly) {
+                                    showStarredOnly = false
+                                    showRecentlyEditedOnly = false
+                                }
                                 searchScope = "all"
                             },
                             label = { Text("Recently opened") }
+                        )
+                        FilterChip(
+                            selected = showRecentlyEditedOnly,
+                            onClick = {
+                                showRecentlyEditedOnly = !showRecentlyEditedOnly
+                                if (showRecentlyEditedOnly) {
+                                    showStarredOnly = false
+                                    showRecentOnly = false
+                                }
+                                searchScope = "all"
+                            },
+                            label = { Text("Recently edited") }
                         )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
@@ -2580,6 +2661,51 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         Text(
                                             "Opened " + android.text.format.DateUtils.getRelativeTimeSpanString(
                                                 result.lastOpenedAt,
+                                                System.currentTimeMillis(),
+                                                android.text.format.DateUtils.MINUTE_IN_MILLIS
+                                            ).toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (showRecentlyEditedOnly) {
+                    if (recentlyEditedResults.isEmpty()) {
+                        Text(
+                            "Items you edit will appear here.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(recentlyEditedResults, key = { it.reference.id }) { result ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        openItemReference(result.reference)
+                                        showRecentlyEditedOnly = false
+                                    }
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                        Text(
+                                            result.reference.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            result.reference.breadcrumb,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(5.dp))
+                                        Text(
+                                            "Edited " + android.text.format.DateUtils.getRelativeTimeSpanString(
+                                                result.lastEditedAt,
                                                 System.currentTimeMillis(),
                                                 android.text.format.DateUtils.MINUTE_IN_MILLIS
                                             ).toString(),
