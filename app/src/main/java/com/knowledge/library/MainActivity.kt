@@ -1081,7 +1081,9 @@ data class Node(
     var contentImages: MutableList<ContentImage> = mutableListOf(),
     var contentFiles: MutableList<ContentFile> = mutableListOf(),
     var tags: MutableList<String> = mutableListOf(),
-    var isArchived: Boolean = false
+    var isArchived: Boolean = false,
+    var isDeleted: Boolean = false,
+    var deletedAt: Long = 0L
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1093,6 +1095,8 @@ data class Node(
             .put("subtitle", subtitle)
             .put("content", content)
             .put("isArchived", isArchived)
+            .put("isDeleted", isDeleted)
+            .put("deletedAt", deletedAt)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1160,7 +1164,9 @@ data class Node(
                 contentImages = contentImages,
                 contentFiles = contentFiles,
                 tags = tags,
-                isArchived = obj.optBoolean("isArchived", false)
+                isArchived = obj.optBoolean("isArchived", false),
+                isDeleted = obj.optBoolean("isDeleted", false),
+                deletedAt = obj.optLong("deletedAt", 0L)
             )
         }
     }
@@ -1181,7 +1187,9 @@ data class LibraryPackage(
     var contentImages: MutableList<ContentImage> = mutableListOf(),
     var contentFiles: MutableList<ContentFile> = mutableListOf(),
     var tags: MutableList<String> = mutableListOf(),
-    var isArchived: Boolean = false
+    var isArchived: Boolean = false,
+    var isDeleted: Boolean = false,
+    var deletedAt: Long = 0L
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1193,6 +1201,8 @@ data class LibraryPackage(
             .put("subtitle", subtitle)
             .put("content", content)
             .put("isArchived", isArchived)
+            .put("isDeleted", isDeleted)
+            .put("deletedAt", deletedAt)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1260,7 +1270,9 @@ data class LibraryPackage(
                 contentImages = contentImages,
                 contentFiles = contentFiles,
                 tags = tags,
-                isArchived = obj.optBoolean("isArchived", false)
+                isArchived = obj.optBoolean("isArchived", false),
+                isDeleted = obj.optBoolean("isDeleted", false),
+                deletedAt = obj.optLong("deletedAt", 0L)
             )
         }
     }
@@ -1860,7 +1872,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         contentImages = node.contentImages.toMutableList(),
         contentFiles = node.contentFiles.toMutableList(),
         tags = node.tags.toMutableList(),
-        isArchived = node.isArchived
+        isArchived = node.isArchived,
+        isDeleted = node.isDeleted,
+        deletedAt = node.deletedAt
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -1876,6 +1890,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentFiles = pkg.contentFiles.toMutableList(),
             tags = pkg.tags.toMutableList(),
             isArchived = pkg.isArchived,
+            isDeleted = pkg.isDeleted,
+            deletedAt = pkg.deletedAt,
             isMarked = pkg.isMarked,
             lastOpenedAt = pkg.lastOpenedAt,
             lastEditedAt = pkg.lastEditedAt
@@ -2030,6 +2046,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         showRecentOnly = false
         showRecentlyEditedOnly = false
         showArchivedOnly = false
+        showTrashOnly = false
         selectionMode = false
         selectedNodeIds = emptySet()
     }
