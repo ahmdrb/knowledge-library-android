@@ -1448,6 +1448,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
     var saveTemplateName by remember { mutableStateOf("") }
     var showTemplatePickerDialog by remember { mutableStateOf(false) }
+    var showTemplateManagerDialog by remember { mutableStateOf(false) }
+    var showTemplateRenameDialog by remember { mutableStateOf(false) }
+    var templateRenameTargetId by remember { mutableStateOf<String?>(null) }
+    var templateRenameDraft by remember { mutableStateOf("") }
+    var showTemplateDeleteDialog by remember { mutableStateOf(false) }
+    var templateDeleteTargetId by remember { mutableStateOf<String?>(null) }
     var showApplyTemplateDialog by remember { mutableStateOf(false) }
     var pendingTemplateId by remember { mutableStateOf<String?>(null) }
     var newTemplateItemTitle by remember { mutableStateOf("") }
@@ -2271,6 +2277,36 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         showSaveTemplateDialog = false
         saveTemplateName = ""
         Toast.makeText(context, "Template saved.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun renameItemTemplate(templateId: String, newName: String) {
+        val cleanName = newName.trim().take(60)
+        val target = itemTemplates.firstOrNull { it.id == templateId } ?: return
+        if (cleanName.isBlank()) return
+        if (itemTemplates.any { it.id != templateId && it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A template with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        target.name = cleanName
+        itemTemplates = itemTemplates.toList()
+        saveItemTemplates()
+        showTemplateRenameDialog = false
+        templateRenameTargetId = null
+        templateRenameDraft = ""
+        showTemplateManagerDialog = true
+        Toast.makeText(context, "Template renamed.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun deleteItemTemplate(templateId: String) {
+        val existed = itemTemplates.any { it.id == templateId }
+        if (!existed) return
+        itemTemplates = itemTemplates.filterNot { it.id == templateId }
+        saveItemTemplates()
+        if (pendingTemplateId == templateId) pendingTemplateId = null
+        showTemplateDeleteDialog = false
+        templateDeleteTargetId = null
+        showTemplateManagerDialog = true
+        Toast.makeText(context, "Template deleted.", Toast.LENGTH_SHORT).show()
     }
 
     fun createItemFromTemplate(template: ItemTemplate, title: String) {
@@ -3472,6 +3508,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
                                     Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
                                 })
+                                Divider()
+                                DropdownMenuItem(
+                                    text = { Text("Manage templates") },
+                                    onClick = {
+                                        showHomeActionsMenu = false
+                                        showTemplateManagerDialog = true
+                                    }
+                                )
                                 Divider()
                                 DropdownMenuItem(text = { Text("Import backup") }, onClick = {
                                     showHomeActionsMenu = false
