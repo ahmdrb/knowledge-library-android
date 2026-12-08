@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -510,6 +511,53 @@ fun buildLinkedContent(
             )
         }
     }
+}
+
+data class MarkdownTableBlock(
+    val start: Int,
+    val end: Int,
+    val rows: List<List<String>>
+)
+
+fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
+    val lines = text.split('\n')
+    val offsets = IntArray(lines.size)
+    for (i in 1 until lines.size) offsets[i] = offsets[i - 1] + lines[i - 1].length + 1
+
+    fun cells(line: String): List<String>? {
+        val trimmed = line.trim()
+        if (trimmed.count { it == '|' } < 2) return null
+        return trimmed.removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+    }
+
+    fun isSeparator(line: String): Boolean {
+        val row = cells(line) ?: return false
+        return row.isNotEmpty() && row.all { it.matches(Regex(":?-{3,}:?")) }
+    }
+
+    val tables = mutableListOf<MarkdownTableBlock>()
+    var i = 0
+    while (i < lines.size - 1) {
+        val header = cells(lines[i])
+        if (header == null || !isSeparator(lines[i + 1])) {
+            i++
+            continue
+        }
+        val rows = mutableListOf(header)
+        var j = i + 2
+        while (j < lines.size) {
+            val row = cells(lines[j]) ?: break
+            if (isSeparator(lines[j])) break
+            rows.add(row)
+            j++
+        }
+        val last = (j - 1).coerceAtLeast(i + 1)
+        var end = offsets[last] + lines[last].length
+        if (end < text.length && text[end] == '\n') end++
+        tables.add(MarkdownTableBlock(offsets[i], end, rows))
+        i = j
+    }
+    return tables
 }
 
 data class ContentFormatRange(
@@ -1546,6 +1594,30 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     )
                 }
 
+                fun insertMarkdownTable() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val template = "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                    val oldText = pageContentEditor.text
+                    val updatedText = oldText.replaceRange(start, end, template)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    val cursor = (start + template.length).coerceAtMost(updatedText.length)
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(cursor)
+                    )
+                }
+
                 fun applyBulletList() {
                     val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
                     val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
@@ -1711,6 +1783,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         minLines = 7,
                                         shape = RoundedCornerShape(0.dp)
                                     )
+                                    TextButton(onClick = { insertMarkdownTable() }) {
+                                        Text("Insert table")
+                                    }
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1778,22 +1853,76 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
-                                        ClickableText(
-                                            text = linkedContent,
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                lineHeight = 25.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            onClick = { offset ->
-                                                linkedContent.getStringAnnotations(
-                                                    tag = "linked-item",
-                                                    start = offset,
-                                                    end = offset
-                                                ).firstOrNull()?.let { annotation ->
-                                                    itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                        val tables = parseMarkdownTables(pageContentDraft)
+                                        var contentCursor = 0
+                                        tables.forEach { table ->
+                                            if (table.start > contentCursor) {
+                                                val segment = linkedContent.subSequence(contentCursor, table.start)
+                                                ClickableText(
+                                                    text = segment,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        lineHeight = 25.sp,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    onClick = { offset ->
+                                                        segment.getStringAnnotations("linked-item", offset, offset)
+                                                            .firstOrNull()?.let { annotation ->
+                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                            }
+                                                    }
+                                                )
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                val columnCount = (table.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                                                table.rows.forEachIndexed { rowIndex, row ->
+                                                    Row {
+                                                        repeat(columnCount) { columnIndex ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .widthIn(min = 112.dp)
+                                                                    .weight(1f)
+                                                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                                                    .background(
+                                                                        if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                                                        else MaterialTheme.colorScheme.surface
+                                                                    )
+                                                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                            ) {
+                                                                Text(
+                                                                    row.getOrElse(columnIndex) { "" },
+                                                                    style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                                                    else MaterialTheme.typography.bodyMedium,
+                                                                    fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        )
+                                            contentCursor = table.end
+                                        }
+                                        if (contentCursor < pageContentDraft.length) {
+                                            val segment = linkedContent.subSequence(contentCursor, pageContentDraft.length)
+                                            ClickableText(
+                                                text = segment,
+                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                    lineHeight = 25.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                ),
+                                                onClick = { offset ->
+                                                    segment.getStringAnnotations("linked-item", offset, offset)
+                                                        .firstOrNull()?.let { annotation ->
+                                                            itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
+                                                        }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
