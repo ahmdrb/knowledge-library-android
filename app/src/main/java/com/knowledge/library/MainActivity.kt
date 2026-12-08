@@ -1612,6 +1612,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showAddCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionTitle by remember { mutableStateOf("") }
     var showHomeActionsMenu by remember { mutableStateOf(false) }
+    var showHomeSortMenu by remember { mutableStateOf(false) }
+    var homeSortOrder by remember { mutableStateOf(prefs.getString("home_sort_order", "custom") ?: "custom") }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -3966,9 +3968,68 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 } else {
                     val filteredPackages = packages.filter { p -> !p.isArchived && !p.isDeleted && (searchFilterPkgId == null || p.id == searchFilterPkgId) }
+                    val sortedPackages = when (homeSortOrder) {
+                        "title_asc" -> filteredPackages.sortedBy { it.title.trim().lowercase() }
+                        "title_desc" -> filteredPackages.sortedByDescending { it.title.trim().lowercase() }
+                        "edited" -> filteredPackages.sortedByDescending { it.lastEditedAt }
+                        "opened" -> filteredPackages.sortedByDescending { it.lastOpenedAt }
+                        else -> filteredPackages
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            TextButton(onClick = { showHomeSortMenu = true }) {
+                                Text(
+                                    "Sort: " + when (homeSortOrder) {
+                                        "title_asc" -> "A–Z"
+                                        "title_desc" -> "Z–A"
+                                        "edited" -> "Recently updated"
+                                        "opened" -> "Recently opened"
+                                        else -> "Custom order"
+                                    }
+                                )
+                                Text("  ▾", color = MaterialTheme.colorScheme.primary)
+                            }
+                            DropdownMenu(
+                                expanded = showHomeSortMenu,
+                                onDismissRequest = { showHomeSortMenu = false }
+                            ) {
+                                listOf(
+                                    "custom" to "Custom order",
+                                    "title_asc" to "Title: A–Z",
+                                    "title_desc" to "Title: Z–A",
+                                    "edited" to "Recently updated",
+                                    "opened" to "Recently opened"
+                                ).forEach { (value, label) ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(label)
+                                                if (homeSortOrder == value) {
+                                                    Text("✓", color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            homeSortOrder = value
+                                            prefs.edit().putString("home_sort_order", value).apply()
+                                            showHomeSortMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(filteredPackages) { pkg ->
+                            items(sortedPackages, key = { it.id }) { pkg ->
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
