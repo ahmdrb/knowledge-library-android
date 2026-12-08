@@ -1427,7 +1427,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
 
-    val recentResults = remember(packages, itemReferences) {
+    val recentResults = remember(refreshCounter, packages, itemReferences) {
         val results = mutableListOf<RecentItemResult>()
         packages.forEach { pkg ->
             if (pkg.lastOpenedAt > 0L) {
@@ -1520,7 +1520,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         results
     }
 
-    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly) {
+    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -1775,6 +1775,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         currentPathIds = emptyList()
         searchQuery = ""
         searchFilterPkgId = null
+        showStarredOnly = false
+        showRecentOnly = false
         selectionMode = false
         selectedNodeIds = emptySet()
     }
