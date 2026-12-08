@@ -2070,13 +2070,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     fun parseAndImport(text: String) {
         val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
-        val newPkg = LibraryPackage(title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""))
+        val importedAt = System.currentTimeMillis()
+        val newPkg = LibraryPackage(
+            title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""),
+            lastEditedAt = importedAt
+        )
         val stack = mutableListOf<Pair<Int, Node>>()
         for (i in 1 until lines.size) {
             val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
             val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
             while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
-            val newNode = Node(title = title)
+            val newNode = Node(title = title, lastEditedAt = importedAt)
             if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
             stack.add(Pair(indent, newNode))
         }
@@ -3751,7 +3755,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         AlertDialog(
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
             text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle)); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
         )
     }
@@ -3760,7 +3764,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         AlertDialog(
             onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
             text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle, lastEditedAt = System.currentTimeMillis()); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
         )
     }
