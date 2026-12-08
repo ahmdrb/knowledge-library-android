@@ -1296,6 +1296,25 @@ data class ItemReference(
     val breadcrumb: String
 )
 
+data class ItemTemplate(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String,
+    var templateJson: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("templateJson", templateJson)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ItemTemplate(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "Template"),
+            templateJson = obj.optString("templateJson", "")
+        )
+    }
+}
+
 data class Workspace(
     val id: String = UUID.randomUUID().toString(),
     var name: String = ""
@@ -1406,6 +1425,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
+    var itemTemplates by remember { mutableStateOf<List<ItemTemplate>>(emptyList()) }
+    var showSaveTemplateDialog by remember { mutableStateOf(false) }
+    var saveTemplateName by remember { mutableStateOf("") }
+    var showTemplatePickerDialog by remember { mutableStateOf(false) }
+    var showApplyTemplateDialog by remember { mutableStateOf(false) }
+    var pendingTemplateId by remember { mutableStateOf<String?>(null) }
+    var newTemplateItemTitle by remember { mutableStateOf("") }
+    var templateTargetIsRoot by remember { mutableStateOf(false) }
+    var templateTargetPackageId by remember { mutableStateOf<String?>(null) }
+    var templateTargetParentNodeId by remember { mutableStateOf<String?>(null) }
     var showRelationshipDialog by remember { mutableStateOf(false) }
     var showContentLinkPicker by remember { mutableStateOf(false) }
     var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
@@ -1826,6 +1855,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             relationships = (0 until relationshipArray.length()).mapNotNull { index ->
                 runCatching { ItemRelationship.fromJson(relationshipArray.getJSONObject(index)) }.getOrNull()
             }
+            val templateArray = JSONArray(prefs.getString("workspace_templates_" + workspaceId, "[]") ?: "[]")
+            itemTemplates = (0 until templateArray.length()).mapNotNull { index ->
+                runCatching { ItemTemplate.fromJson(templateArray.getJSONObject(index)) }.getOrNull()
+            }.filter { it.name.isNotBlank() && it.templateJson.isNotBlank() }
             refreshCounter++
         } catch (e: Throwable) {
             e.printStackTrace()
@@ -1838,6 +1871,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         relationships.forEach { arr.put(it.toJson()) }
         activeWorkspaceId?.let { id ->
             prefs.edit().putString("workspace_relationships_" + id, arr.toString()).apply()
+        }
+    }
+
+    fun saveItemTemplates() {
+        val arr = JSONArray()
+        itemTemplates.forEach { arr.put(it.toJson()) }
+        activeWorkspaceId?.let { id ->
+            prefs.edit().putString("workspace_templates_" + id, arr.toString()).apply()
         }
     }
 
@@ -1999,6 +2040,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         prefs.edit()
             .putString("workspace_data_" + created.id, "[]")
             .putString("workspace_relationships_" + created.id, "[]")
+            .putString("workspace_templates_" + created.id, "[]")
             .apply()
         persistWorkspaces()
         loadData(created.id)
@@ -2029,6 +2071,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         prefs.edit()
             .remove("workspace_data_" + current.id)
             .remove("workspace_relationships_" + current.id)
+            .remove("workspace_templates_" + current.id)
             .apply()
         workspaces = workspaces.filterNot { it.id == current.id }.sortedBy { it.name.lowercase() }
         if (activeWorkspaceId == current.id) {
@@ -2055,6 +2098,151 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             if (found != null) return found
         }
         return null
+    }
+
+    fun buildCurrentTemplatePackage(): LibraryPackage? {
+        val owner = selectedPkg ?: return null
+        val currentNode = currentPath.lastOrNull()
+        val templatePackage = if (currentNode == null) {
+            LibraryPackage.fromJson(owner.toJson())
+        } else {
+            val node = Node.fromJson(currentNode.toJson())
+            LibraryPackage(
+                id = node.id,
+                title = node.title,
+                nodes = node.nodes,
+                subtitle = node.subtitle,
+                content = node.content,
+                customFields = node.customFields,
+                contentLinks = node.contentLinks,
+                contentFormats = node.contentFormats,
+                contentImages = node.contentImages,
+                contentFiles = node.contentFiles,
+                tags = node.tags,
+                isMarked = node.isMarked,
+                lastOpenedAt = node.lastOpenedAt,
+                lastEditedAt = node.lastEditedAt
+            )
+        }
+
+        fun sanitizeNode(node: Node) {
+            node.id = UUID.randomUUID().toString()
+            node.isMarked = false
+            node.lastOpenedAt = 0L
+            node.lastEditedAt = 0L
+            node.subtitle = ""
+            node.content = ""
+            node.customFields = node.customFields.keys.associateWith { "" }.toMutableMap()
+            node.contentLinks.clear()
+            node.contentFormats.clear()
+            node.contentImages.clear()
+            node.contentFiles.clear()
+            node.nodes.forEach { sanitizeNode(it) }
+        }
+        templatePackage.id = UUID.randomUUID().toString()
+        templatePackage.isMarked = false
+        templatePackage.lastOpenedAt = 0L
+        templatePackage.lastEditedAt = 0L
+        templatePackage.subtitle = ""
+        templatePackage.content = ""
+        templatePackage.customFields = templatePackage.customFields.keys.associateWith { "" }.toMutableMap()
+        templatePackage.contentLinks.clear()
+        templatePackage.contentFormats.clear()
+        templatePackage.contentImages.clear()
+        templatePackage.contentFiles.clear()
+        templatePackage.nodes.forEach { sanitizeNode(it) }
+        return templatePackage
+    }
+
+    fun saveCurrentItemAsTemplate(name: String) {
+        val cleanName = name.trim().take(60)
+        if (cleanName.isBlank()) return
+        if (itemTemplates.any { it.name.equals(cleanName, ignoreCase = true) }) {
+            Toast.makeText(context, "A template with that name already exists.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val templatePackage = buildCurrentTemplatePackage() ?: return
+        itemTemplates = itemTemplates + ItemTemplate(
+            name = cleanName,
+            templateJson = templatePackage.toJson().toString()
+        )
+        saveItemTemplates()
+        showSaveTemplateDialog = false
+        saveTemplateName = ""
+        Toast.makeText(context, "Template saved.", Toast.LENGTH_SHORT).show()
+    }
+
+    fun createItemFromTemplate(template: ItemTemplate, title: String) {
+        val cleanTitle = title.trim().take(120)
+        if (cleanTitle.isBlank()) return
+        try {
+            val created = LibraryPackage.fromJson(JSONObject(template.templateJson))
+            val now = System.currentTimeMillis()
+            val newRootId = UUID.randomUUID().toString()
+            created.id = newRootId
+            created.title = cleanTitle
+            created.isMarked = false
+            created.lastOpenedAt = 0L
+            created.lastEditedAt = now
+            created.subtitle = ""
+            created.content = ""
+            created.customFields = created.customFields.keys.associateWith { "" }.toMutableMap()
+            created.contentLinks.clear()
+            created.contentFormats.clear()
+            created.contentImages.clear()
+            created.contentFiles.clear()
+            fun resetNode(node: Node) {
+                node.id = UUID.randomUUID().toString()
+                node.isMarked = false
+                node.lastOpenedAt = 0L
+                node.lastEditedAt = 0L
+                node.subtitle = ""
+                node.content = ""
+                node.customFields = node.customFields.keys.associateWith { "" }.toMutableMap()
+                node.contentLinks.clear()
+                node.contentFormats.clear()
+                node.contentImages.clear()
+                node.contentFiles.clear()
+                node.nodes.forEach { resetNode(it) }
+            }
+            created.nodes.forEach { resetNode(it) }
+
+            if (templateTargetIsRoot) {
+                packages = packages + created
+                selectedPkgId = created.id
+                currentPathIds = emptyList()
+            } else {
+                val owner = packages.firstOrNull { it.id == templateTargetPackageId }
+                    ?: error("The destination workspace item could not be found")
+                val parentId = templateTargetParentNodeId
+                val parent = parentId?.let { findNode(owner.nodes, it) }
+                if (parentId != null && parent == null) error("The destination item could not be found")
+                val newNode = Node(
+                    id = created.id,
+                    title = created.title,
+                    nodes = created.nodes,
+                    isMarked = false,
+                    lastEditedAt = now,
+                    subtitle = created.subtitle,
+                    content = created.content,
+                    customFields = created.customFields,
+                    contentLinks = created.contentLinks,
+                    contentFormats = created.contentFormats,
+                    contentImages = created.contentImages,
+                    contentFiles = created.contentFiles,
+                    tags = created.tags
+                )
+                (parent?.nodes ?: owner.nodes).add(newNode)
+                packages = packages.toList()
+            }
+            saveData()
+            showApplyTemplateDialog = false
+            showTemplatePickerDialog = false
+            pendingTemplateId = null
+            Toast.makeText(context, "Created from template.", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Toast.makeText(context, e.message ?: "Could not create item from template", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun markItemOpened(itemId: String) {
@@ -2478,6 +2666,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     ?: error("Could not open backup")
                 var importedName: String? = null
                 var importedRelationships = mutableListOf<ItemRelationship>()
+                var importedTemplates = mutableListOf<ItemTemplate>()
+                var hasImportedTemplates = false
                 var isItemImport = false
                 val importedPackages = mutableListOf<LibraryPackage>()
                 val stagedAttachments = linkedMapOf<String, ByteArray>()
@@ -2534,6 +2724,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 val packageArray = manifest.optJSONArray("packages") ?: error("Backup items are missing")
                                 for (index in 0 until packageArray.length()) {
                                     importedPackages.add(LibraryPackage.fromJson(packageArray.getJSONObject(index)))
+                                }
+                                manifest.optJSONArray("templates")?.let { templateArray ->
+                                    hasImportedTemplates = true
+                                    for (index in 0 until templateArray.length()) {
+                                        runCatching { ItemTemplate.fromJson(templateArray.getJSONObject(index)) }
+                                            .getOrNull()?.takeIf { it.name.isNotBlank() && it.templateJson.isNotBlank() }
+                                            ?.let { importedTemplates.add(it) }
+                                    }
                                 }
                             }
                             "knowledge-library-item-export" -> {
@@ -2647,6 +2845,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     activeWorkspace?.name = name
                     persistWorkspaces()
                 }
+                if (hasImportedTemplates) {
+                    itemTemplates = importedTemplates
+                    saveItemTemplates()
+                }
                 saveData()
                 saveRelationships()
                 selectedPkgId = null
@@ -2684,6 +2886,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     .put("workspaceName", activeWorkspace?.name ?: "My Universe")
                     .put("packages", packageArray)
                     .put("relationships", relationshipArray)
+                    .put("templates", JSONArray().apply { itemTemplates.forEach { put(it.toJson()) } })
 
                 val attachmentFileNames = linkedSetOf<String>()
                 fun collectAttachments(nodes: List<Node>) {
@@ -3622,6 +3825,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
+                            if (isEditMode) {
+                                TextButton(
+                                    onClick = {
+                                        saveTemplateName = pageTitleDraft.trim().ifBlank { "New template" }
+                                        showSaveTemplateDialog = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 0.dp)
+                                ) { Text("Save as template") }
+                            }
+
                             if (isEditMode || pageTagsDraft.isNotEmpty()) {
                                 Spacer(Modifier.height(16.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4484,16 +4697,141 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showAddNodeDialog && isEditMode) {
         AlertDialog(
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
-            text = { OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true) },
+            text = {
+                Column {
+                    OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true)
+                    TextButton(onClick = {
+                        templateTargetIsRoot = false
+                        templateTargetPackageId = selectedPkg?.id
+                        templateTargetParentNodeId = currentPath.lastOrNull()?.id
+                        showAddNodeDialog = false
+                        showTemplatePickerDialog = true
+                    }) { Text("Use a template…") }
+                }
+            },
             confirmButton = { TextButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showSaveTemplateDialog && selectedPkg != null && isEditMode) {
+        AlertDialog(
+            onDismissRequest = { showSaveTemplateDialog = false },
+            title = { Text("Save item as template") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "The template keeps the hierarchy, custom-field names, and tags, but clears notes, links, and attachments.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = saveTemplateName,
+                        onValueChange = { saveTemplateName = it.take(60) },
+                        label = { Text("Template name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = saveTemplateName.isNotBlank(),
+                    onClick = { saveCurrentItemAsTemplate(saveTemplateName) }
+                ) { Text("Save template") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveTemplateDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showTemplatePickerDialog) {
+        AlertDialog(
+            onDismissRequest = { showTemplatePickerDialog = false },
+            title = { Text("Choose a template") },
+            text = {
+                if (itemTemplates.isEmpty()) {
+                    Text(
+                        "No saved templates yet. Open an item in Edit Mode and choose Save as template.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                        items(itemTemplates, key = { it.id }) { template ->
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        pendingTemplateId = template.id
+                                        newTemplateItemTitle = template.name
+                                        showTemplatePickerDialog = false
+                                        showApplyTemplateDialog = true
+                                    }.padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(template.name, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "Reusable item structure",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.outline)
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplatePickerDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showApplyTemplateDialog) {
+        val chosenTemplate = itemTemplates.firstOrNull { it.id == pendingTemplateId }
+        AlertDialog(
+            onDismissRequest = { showApplyTemplateDialog = false; pendingTemplateId = null },
+            title = { Text("Create from template") },
+            text = {
+                OutlinedTextField(
+                    value = newTemplateItemTitle,
+                    onValueChange = { newTemplateItemTitle = it.take(120) },
+                    label = { Text("New item name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = chosenTemplate != null && newTemplateItemTitle.isNotBlank(),
+                    onClick = { chosenTemplate?.let { createItemFromTemplate(it, newTemplateItemTitle) } }
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showApplyTemplateDialog = false; pendingTemplateId = null }) { Text("Cancel") }
+            }
         )
     }
 
     if (showAddCollectionDialog && isEditMode) {
         AlertDialog(
             onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
-            text = { OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true) },
+            text = {
+                Column {
+                    OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true)
+                    TextButton(onClick = {
+                        templateTargetIsRoot = true
+                        templateTargetPackageId = null
+                        templateTargetParentNodeId = null
+                        showAddCollectionDialog = false
+                        showTemplatePickerDialog = true
+                    }) { Text("Use a template…") }
+                }
+            },
             confirmButton = { TextButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle, lastEditedAt = System.currentTimeMillis()); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
         )
