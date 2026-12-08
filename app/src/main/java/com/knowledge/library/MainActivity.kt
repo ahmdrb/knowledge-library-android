@@ -1490,9 +1490,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val itemReferences = remember(packages) {
         val refs = mutableListOf<ItemReference>()
         packages.forEach { pkg ->
+            if (pkg.isDeleted) return@forEach
             refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
             fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
+                    if (node.isDeleted) return@forEach
                     val path = parentPath + node.id
                     val names = parentNames + node.title
                     refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
@@ -1510,6 +1512,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showRecentOnly by remember { mutableStateOf(false) }
     var showRecentlyEditedOnly by remember { mutableStateOf(false) }
     var showArchivedOnly by remember { mutableStateOf(false) }
+    var showTrashOnly by remember { mutableStateOf(false) }
+    var trashDeleteTargetId by remember { mutableStateOf<String?>(null) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
     var showTagBrowserDialog by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
@@ -1519,7 +1523,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val recentResults = remember(refreshCounter, packages, itemReferences) {
         val results = mutableListOf<RecentItemResult>()
         packages.forEach { pkg ->
-            if (pkg.isArchived) return@forEach
+            if (pkg.isArchived || pkg.isDeleted) return@forEach
             if (pkg.lastOpenedAt > 0L) {
                 results.add(
                     RecentItemResult(
@@ -1530,7 +1534,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
-                    if (node.isArchived) return@forEach
+                    if (node.isArchived || node.isDeleted) return@forEach
                     if (node.lastOpenedAt > 0L) {
                         val names = parentNames + node.title
                         results.add(
@@ -1557,7 +1561,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val recentlyEditedResults = remember(refreshCounter, packages, itemReferences) {
         val results = mutableListOf<UpdatedItemResult>()
         packages.forEach { pkg ->
-            if (pkg.isArchived) return@forEach
+            if (pkg.isArchived || pkg.isDeleted) return@forEach
             if (pkg.lastEditedAt > 0L) {
                 results.add(
                     UpdatedItemResult(
@@ -1568,7 +1572,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
-                    if (node.isArchived) return@forEach
+                    if (node.isArchived || node.isDeleted) return@forEach
                     if (node.lastEditedAt > 0L) {
                         results.add(
                             UpdatedItemResult(
@@ -1614,7 +1618,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val starredResults = remember(packages, searchFilterPkgId) {
         val results = mutableListOf<SearchResult>()
         packages.forEach { pkg ->
-            if (pkg.isArchived) return@forEach
+            if (pkg.isArchived || pkg.isDeleted) return@forEach
             if (pkg.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                 results.add(
                     SearchResult(
@@ -1629,7 +1633,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
-                    if (node.isArchived) return@forEach
+                    if (node.isArchived || node.isDeleted) return@forEach
                     if (node.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                         results.add(
                             SearchResult(
@@ -1662,11 +1666,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
         }
         packages.forEach { pkg ->
-            if (pkg.isArchived) return@forEach
+            if (pkg.isArchived || pkg.isDeleted) return@forEach
             countTags(pkg.tags)
             fun traverse(nodes: List<Node>) {
                 nodes.forEach { node ->
-                    if (node.isArchived) return@forEach
+                    if (node.isArchived || node.isDeleted) return@forEach
                     countTags(node.tags)
                     traverse(node.nodes)
                 }
@@ -1682,7 +1686,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         else {
             val results = mutableListOf<SearchResult>()
             packages.forEach { pkg ->
-                if (pkg.isArchived) return@forEach
+                if (pkg.isArchived || pkg.isDeleted) return@forEach
                 if (pkg.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                     results.add(
                         SearchResult(
@@ -1699,7 +1703,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                     nodes.forEach { node ->
-                        if (node.isArchived) return@forEach
+                        if (node.isArchived || node.isDeleted) return@forEach
                         if (node.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                             results.add(
                                 SearchResult(
@@ -1726,6 +1730,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val archivedResults = remember(packages) {
         val results = mutableListOf<SearchResult>()
         packages.forEach { pkg ->
+            if (pkg.isDeleted) return@forEach
             if (pkg.isArchived) {
                 results.add(SearchResult(
                     itemId = pkg.id, title = pkg.title, pkg = pkg,
@@ -1734,6 +1739,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             } else {
                 fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                     nodes.forEach { node ->
+                        if (node.isDeleted) return@forEach
                         if (node.isArchived) {
                             results.add(SearchResult(
                                 itemId = node.id, title = node.title, pkg = pkg,
@@ -1748,6 +1754,27 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
         }
         results
+    }
+
+    val deletedResults = remember(packages) {
+        val results = mutableListOf<SearchResult>()
+        packages.forEach { pkg ->
+            if (pkg.isDeleted) {
+                results.add(SearchResult(itemId = pkg.id, title = pkg.title, pkg = pkg, ancestorIds = emptyList(), pathNames = listOf(pkg.title)))
+            } else {
+                fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                    nodes.forEach { node ->
+                        if (node.isDeleted) {
+                            results.add(SearchResult(itemId = node.id, title = node.title, pkg = pkg, ancestorIds = ancestors, pathNames = parentNames))
+                        } else if (!node.isArchived) {
+                            traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                        }
+                    }
+                }
+                if (!pkg.isArchived) traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+            }
+        }
+        results.sortedByDescending { result -> if (result.itemId == result.pkg.id) result.pkg.deletedAt else findNode(result.pkg.nodes, result.itemId)?.deletedAt ?: 0L }
     }
 
     val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
@@ -1796,7 +1823,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
-                    if (node.isArchived) continue
+                    if (node.isArchived || node.isDeleted) continue
                     val matchingAttachments = matchingAttachmentNames(node.contentImages, node.contentFiles)
                     if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags, matchingAttachments)) {
                         results.add(
@@ -1824,7 +1851,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
 
             packagesToSearch.forEach { pkg ->
-                if (pkg.isArchived) return@forEach
+                if (pkg.isArchived || pkg.isDeleted) return@forEach
                 val rootAttachments = matchingAttachmentNames(pkg.contentImages, pkg.contentFiles)
                 if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags, rootAttachments)) {
                     results.add(
@@ -3659,7 +3686,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }
                 } else {
-                    val filteredPackages = packages.filter { p -> !p.isArchived && (searchFilterPkgId == null || p.id == searchFilterPkgId) }
+                    val filteredPackages = packages.filter { p -> !p.isArchived && !p.isDeleted && (searchFilterPkgId == null || p.id == searchFilterPkgId) }
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(filteredPackages) { pkg ->
@@ -3752,7 +3779,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageImages = pageNode?.contentImages ?: selectedPkg!!.contentImages
                 val pageFiles = pageNode?.contentFiles ?: selectedPkg!!.contentFiles
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
-                val visiblePageChildren = pageChildren.filterNot { it.isArchived }
+                val visiblePageChildren = pageChildren.filterNot { it.isArchived || it.isDeleted }
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
                 // Compose-owned drafts hold focus/cursor position while the model is autosaved.
@@ -4510,7 +4537,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 if (from in visiblePageChildren.indices && to in visiblePageChildren.indices) {
                                     val moved = visiblePageChildren[from]
                                     pageChildren.remove(moved)
-                                    val remainingVisible = pageChildren.filterNot { it.isArchived }
+                                    val remainingVisible = pageChildren.filterNot { it.isArchived || it.isDeleted }
                                     val target = remainingVisible.getOrNull(to)
                                     val targetIndex = if (target != null) pageChildren.indexOf(target) else pageChildren.size
                                     pageChildren.add(targetIndex.coerceIn(0, pageChildren.size), moved)
