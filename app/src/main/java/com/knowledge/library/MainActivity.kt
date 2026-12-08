@@ -6,6 +6,11 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileOutputStream
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -860,6 +865,20 @@ fun RichContentRenderer(
 
 
 @Composable
+fun readZipEntryLimited(input: ZipInputStream, maxBytes: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (output.size() + count > maxBytes) {
+            throw IllegalArgumentException("Backup contains a file that is too large")
+        }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
+
 fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Unit)? = null) {
     val bitmap = remember(file.absolutePath, file.lastModified()) {
         if (!file.exists()) null else runCatching {
@@ -1706,24 +1725,169 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let {
+        uri?.let { selectedUri ->
             try {
-                val arr = JSONArray(context.contentResolver.openInputStream(it)?.bufferedReader().use { i -> i?.readText() })
-                val list = mutableListOf<LibraryPackage>()
-                for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
-                packages = list; saveData(); selectedPkgId = null; currentPathIds = emptyList()
-                Toast.makeText(context, "Imported successfully!", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) { Toast.makeText(context, "Import failed", Toast.LENGTH_LONG).show() }
+                val source = context.contentResolver.openInputStream(selectedUri)
+                    ?: error("Could not open backup")
+                var importedName: String? = null
+                var importedRelationships = mutableListOf<ItemRelationship>()
+                val importedPackages = mutableListOf<LibraryPackage>()
+                val stagedAttachments = linkedMapOf<String, ByteArray>()
+
+                BufferedInputStream(source).use { buffered ->
+                    buffered.mark(4)
+                    val signature = ByteArray(4)
+                    val signatureLength = buffered.read(signature)
+                    buffered.reset()
+                    val isZip = signatureLength >= 4 &&
+                        signature[0] == 0x50.toByte() && signature[1] == 0x4B.toByte()
+
+                    if (isZip) {
+                        var manifestText: String? = null
+                        var totalUncompressed = 0L
+                        ZipInputStream(buffered).use { zip ->
+                            while (true) {
+                                val entry = zip.nextEntry ?: break
+                                if (!entry.isDirectory) {
+                                    when {
+                                        entry.name == "manifest.json" -> {
+                                            val bytes = readZipEntryLimited(zip, 10 * 1024 * 1024)
+                                            totalUncompressed += bytes.size
+                                            manifestText = bytes.toString(Charsets.UTF_8)
+                                        }
+                                        entry.name.startsWith("attachments/") -> {
+                                            val fileName = entry.name.removePrefix("attachments/")
+                                            val safeName = fileName.isNotBlank() &&
+                                                fileName == File(fileName).name &&
+                                                !fileName.contains("..") &&
+                                                fileName.matches(Regex("[A-Za-z0-9._-]+"))
+                                            if (safeName) {
+                                                val bytes = readZipEntryLimited(zip, 20 * 1024 * 1024)
+                                                totalUncompressed += bytes.size
+                                                stagedAttachments[fileName] = bytes
+                                            } else {
+                                                readZipEntryLimited(zip, 1)
+                                            }
+                                        }
+                                        else -> readZipEntryLimited(zip, 10 * 1024 * 1024)
+                                    }
+                                }
+                                if (totalUncompressed > 150L * 1024L * 1024L) {
+                                    error("Backup is too large to import")
+                                }
+                                zip.closeEntry()
+                            }
+                        }
+
+                        val manifest = JSONObject(manifestText ?: error("Backup manifest is missing"))
+                        if (manifest.optString("format") != "knowledge-library-backup") {
+                            error("This ZIP is not a Knowledge Library backup")
+                        }
+                        importedName = manifest.optString("workspaceName", "").takeIf { it.isNotBlank() }
+                        val packageArray = manifest.optJSONArray("packages") ?: error("Backup items are missing")
+                        for (index in 0 until packageArray.length()) {
+                            importedPackages.add(LibraryPackage.fromJson(packageArray.getJSONObject(index)))
+                        }
+                        val relationshipArray = manifest.optJSONArray("relationships") ?: JSONArray()
+                        for (index in 0 until relationshipArray.length()) {
+                            runCatching {
+                                ItemRelationship.fromJson(relationshipArray.getJSONObject(index))
+                            }.getOrNull()?.let { importedRelationships.add(it) }
+                        }
+                    } else {
+                        val legacyJson = buffered.reader(Charsets.UTF_8).use { it.readText() }
+                        val packageArray = JSONArray(legacyJson)
+                        for (index in 0 until packageArray.length()) {
+                            importedPackages.add(LibraryPackage.fromJson(packageArray.getJSONObject(index)))
+                        }
+                    }
+                }
+
+                if (stagedAttachments.isNotEmpty()) {
+                    val attachmentDirectory = File(context.filesDir, "attachments").apply { mkdirs() }
+                    stagedAttachments.forEach { (fileName, bytes) ->
+                        File(attachmentDirectory, fileName).outputStream().use { output -> output.write(bytes) }
+                    }
+                }
+
+                packages = importedPackages
+                relationships = importedRelationships
+                importedName?.let { name ->
+                    activeWorkspace?.name = name
+                    persistWorkspaces()
+                }
+                saveData()
+                saveRelationships()
+                selectedPkgId = null
+                currentPathIds = emptyList()
+                selectionMode = false
+                selectedNodeIds = emptySet()
+                Toast.makeText(
+                    context,
+                    if (stagedAttachments.isNotEmpty()) {
+                        "Backup imported with ${stagedAttachments.size} images"
+                    } else {
+                        "Imported successfully"
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Throwable) {
+                Toast.makeText(context, e.message ?: "Import failed", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         uri?.let {
             try {
-                val arr = JSONArray(); packages.forEach { p -> arr.put(p.toJson()) }
-                context.contentResolver.openOutputStream(it)?.bufferedWriter().use { w -> w?.write(arr.toString()) }
-                Toast.makeText(context, "Exported successfully!", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) { e.printStackTrace() }
+                val packageArray = JSONArray()
+                packages.forEach { packageItem -> packageArray.put(packageItem.toJson()) }
+                val relationshipArray = JSONArray()
+                relationships.forEach { relationshipArray.put(relationship.toJson()) }
+                val manifest = JSONObject()
+                    .put("format", "knowledge-library-backup")
+                    .put("version", 1)
+                    .put("workspaceName", activeWorkspace?.name ?: "My Universe")
+                    .put("packages", packageArray)
+                    .put("relationships", relationshipArray)
+
+                val imageFileNames = linkedSetOf<String>()
+                fun collectImages(nodes: List<Node>) {
+                    nodes.forEach { node ->
+                        node.contentImages.forEach { imageFileNames.add(it.fileName) }
+                        collectImages(node.nodes)
+                    }
+                }
+                packages.forEach { packageItem ->
+                    packageItem.contentImages.forEach { imageFileNames.add(it.fileName) }
+                    collectImages(packageItem.nodes)
+                }
+
+                val attachmentDirectory = File(context.filesDir, "attachments")
+                val output = context.contentResolver.openOutputStream(it)
+                    ?: error("Could not create backup file")
+                ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(ZipEntry("manifest.json"))
+                    zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+
+                    imageFileNames.forEach { fileName ->
+                        if (fileName.isNotBlank() && fileName == File(fileName).name &&
+                            !fileName.contains("..") && fileName.matches(Regex("[A-Za-z0-9._-]+"))
+                        ) {
+                            val imageFile = File(attachmentDirectory, fileName)
+                            if (imageFile.isFile) {
+                                zip.putNextEntry(ZipEntry("attachments/$fileName"))
+                                imageFile.inputStream().use { input -> input.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                }
+                Toast.makeText(context, "Workspace backup exported", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                Toast.makeText(context, e.message ?: "Export failed", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -1878,11 +2042,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Divider()
                                 DropdownMenuItem(text = { Text("Import backup") }, onClick = {
                                     showHomeActionsMenu = false
-                                    importLauncher.launch(arrayOf("application/json"))
+                                    importLauncher.launch(arrayOf("application/json", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
                                 })
                                 DropdownMenuItem(text = { Text("Export backup") }, onClick = {
                                     showHomeActionsMenu = false
-                                    exportLauncher.launch("library-backup.json")
+                                    exportLauncher.launch("knowledge-library-backup.zip")
                                 })
                             }
                         }
