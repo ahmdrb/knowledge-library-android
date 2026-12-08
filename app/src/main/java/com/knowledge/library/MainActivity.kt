@@ -884,7 +884,7 @@ fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Uni
             )
         } else {
             Text(
-                "Image unavailable: undefined",
+                "Image unavailable: " + image.displayName,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)
