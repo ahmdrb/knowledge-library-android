@@ -1403,6 +1403,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var relationshipIsDirectional by remember { mutableStateOf(true) }
     var selectedPkgId by remember { mutableStateOf<String?>(null) }
     var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingSingleItemExport by remember { mutableStateOf<LibraryPackage?>(null) }
+    var pendingSingleItemExportRelationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
     var refreshCounter by remember { mutableStateOf(0) }
     
     val selectedPkg = packages.find { it.id == selectedPkgId }
@@ -2216,6 +2218,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     ?: error("Could not open backup")
                 var importedName: String? = null
                 var importedRelationships = mutableListOf<ItemRelationship>()
+                var isItemImport = false
                 val importedPackages = mutableListOf<LibraryPackage>()
                 val stagedAttachments = linkedMapOf<String, ByteArray>()
 
@@ -2265,13 +2268,21 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
 
                         val manifest = JSONObject(manifestText ?: error("Backup manifest is missing"))
-                        if (manifest.optString("format") != "knowledge-library-backup") {
-                            error("This ZIP is not a Knowledge Library backup")
-                        }
-                        importedName = manifest.optString("workspaceName", "").takeIf { it.isNotBlank() }
-                        val packageArray = manifest.optJSONArray("packages") ?: error("Backup items are missing")
-                        for (index in 0 until packageArray.length()) {
-                            importedPackages.add(LibraryPackage.fromJson(packageArray.getJSONObject(index)))
+                        when (manifest.optString("format")) {
+                            "knowledge-library-backup" -> {
+                                importedName = manifest.optString("workspaceName", "").takeIf { it.isNotBlank() }
+                                val packageArray = manifest.optJSONArray("packages") ?: error("Backup items are missing")
+                                for (index in 0 until packageArray.length()) {
+                                    importedPackages.add(LibraryPackage.fromJson(packageArray.getJSONObject(index)))
+                                }
+                            }
+                            "knowledge-library-item-export" -> {
+                                isItemImport = true
+                                val itemObject = manifest.optJSONObject("item")
+                                    ?: error("The exported item is missing")
+                                importedPackages.add(LibraryPackage.fromJson(itemObject))
+                            }
+                            else -> error("This ZIP is not a Knowledge Library export")
                         }
                         val relationshipArray = manifest.optJSONArray("relationships") ?: JSONArray()
                         for (index in 0 until relationshipArray.length()) {
@@ -2288,6 +2299,76 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
 
+                if (isItemImport) {
+                    val importedItem = importedPackages.singleOrNull()
+                        ?: error("The item export must contain exactly one item")
+                    val idMap = linkedMapOf<String, String>()
+                    val oldRootId = importedItem.id
+                    idMap[oldRootId] = UUID.randomUUID().toString()
+                    importedItem.id = idMap.getValue(oldRootId)
+                    fun assignNewNodeIds(node: Node) {
+                        val oldId = node.id
+                        val newId = UUID.randomUUID().toString()
+                        idMap[oldId] = newId
+                        node.id = newId
+                        node.nodes.forEach { assignNewNodeIds(it) }
+                    }
+                    importedItem.nodes.forEach { assignNewNodeIds(it) }
+
+                    fun remapContentLinks(links: MutableList<ContentLink>): MutableList<ContentLink> =
+                        links.mapNotNull { link ->
+                            idMap[link.targetItemId]?.let { mappedId ->
+                                link.copy(targetItemId = mappedId)
+                            }
+                        }.toMutableList()
+
+                    importedItem.contentLinks = remapContentLinks(importedItem.contentLinks)
+                    fun remapNodeLinks(node: Node) {
+                        node.contentLinks = remapContentLinks(node.contentLinks)
+                        node.nodes.forEach { remapNodeLinks(it) }
+                    }
+                    importedItem.nodes.forEach { remapNodeLinks(it) }
+
+                    importedRelationships = importedRelationships.mapNotNull { relationship ->
+                        val mappedSource = idMap[relationship.sourceItemId]
+                        val mappedTarget = idMap[relationship.targetItemId]
+                        if (mappedSource == null || mappedTarget == null) null
+                        else relationship.copy(
+                            id = UUID.randomUUID().toString(),
+                            sourceItemId = mappedSource,
+                            targetItemId = mappedTarget
+                        )
+                    }.toMutableList()
+
+                    val attachmentNameMap = stagedAttachments.keys.associateWith { oldName ->
+                        val extension = oldName.substringAfterLast('.', "")
+                            .takeIf { it.matches(Regex("[A-Za-z0-9]{1,10}")) }
+                        UUID.randomUUID().toString() + (extension?.let { ".$it" } ?: "")
+                    }
+                    fun remapNodeAttachments(node: Node) {
+                        node.contentImages = node.contentImages.map { image ->
+                            attachmentNameMap[image.fileName]?.let { image.copy(fileName = it) } ?: image
+                        }.toMutableList()
+                        node.contentFiles = node.contentFiles.map { attachment ->
+                            attachmentNameMap[attachment.fileName]?.let { attachment.copy(fileName = it) } ?: attachment
+                        }.toMutableList()
+                        node.nodes.forEach { remapNodeAttachments(it) }
+                    }
+                    importedItem.contentImages = importedItem.contentImages.map { image ->
+                        attachmentNameMap[image.fileName]?.let { image.copy(fileName = it) } ?: image
+                    }.toMutableList()
+                    importedItem.contentFiles = importedItem.contentFiles.map { attachment ->
+                        attachmentNameMap[attachment.fileName]?.let { attachment.copy(fileName = it) } ?: attachment
+                    }.toMutableList()
+                    importedItem.nodes.forEach { remapNodeAttachments(it) }
+
+                    val renamedAttachments = stagedAttachments.map { (oldName, bytes) ->
+                        (attachmentNameMap[oldName] ?: oldName) to bytes
+                    }
+                    stagedAttachments.clear()
+                    renamedAttachments.forEach { (newName, bytes) -> stagedAttachments[newName] = bytes }
+                }
+
                 if (stagedAttachments.isNotEmpty()) {
                     val attachmentDirectory = File(context.filesDir, "attachments").apply { mkdirs() }
                     stagedAttachments.forEach { (fileName, bytes) ->
@@ -2295,8 +2376,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
 
-                packages = importedPackages
-                relationships = importedRelationships
+                if (isItemImport) {
+                    packages = packages + importedPackages
+                    relationships = relationships + importedRelationships
+                } else {
+                    packages = importedPackages
+                    relationships = importedRelationships
+                }
                 importedName?.let { name ->
                     activeWorkspace?.name = name
                     persistWorkspaces()
@@ -2309,10 +2395,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 selectedNodeIds = emptySet()
                 Toast.makeText(
                     context,
-                    if (stagedAttachments.isNotEmpty()) {
-                        "Backup imported with ${stagedAttachments.size} attachments"
-                    } else {
-                        "Imported successfully"
+                    when {
+                        isItemImport && stagedAttachments.isNotEmpty() ->
+                            "Item imported with ${stagedAttachments.size} attachments"
+                        isItemImport -> "Item imported"
+                        stagedAttachments.isNotEmpty() ->
+                            "Backup imported with ${stagedAttachments.size} attachments"
+                        else -> "Imported successfully"
                     },
                     Toast.LENGTH_LONG
                 ).show()
@@ -2378,6 +2467,62 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
+    val exportItemLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        uri?.let {
+            try {
+                val item = pendingSingleItemExport ?: error("No item selected")
+                val itemObject = item.toJson()
+                val relationshipArray = JSONArray()
+                pendingSingleItemExportRelationships.forEach { relationship ->
+                    relationshipArray.put(relationship.toJson())
+                }
+                val manifest = JSONObject()
+                    .put("format", "knowledge-library-item-export")
+                    .put("version", 1)
+                    .put("item", itemObject)
+                    .put("relationships", relationshipArray)
+
+                val attachmentFileNames = linkedSetOf<String>()
+                item.contentImages.forEach { attachmentFileNames.add(it.fileName) }
+                item.contentFiles.forEach { attachmentFileNames.add(it.fileName) }
+                fun collectAttachments(nodes: List<Node>) {
+                    nodes.forEach { node ->
+                        node.contentImages.forEach { attachmentFileNames.add(it.fileName) }
+                        node.contentFiles.forEach { attachmentFileNames.add(it.fileName) }
+                        collectAttachments(node.nodes)
+                    }
+                }
+                collectAttachments(item.nodes)
+
+                val attachmentDirectory = File(context.filesDir, "attachments")
+                val output = context.contentResolver.openOutputStream(it)
+                    ?: error("Could not create item export")
+                ZipOutputStream(output).use { zip ->
+                    zip.putNextEntry(ZipEntry("manifest.json"))
+                    zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    attachmentFileNames.forEach { fileName ->
+                        if (fileName.isNotBlank() && fileName == File(fileName).name &&
+                            !fileName.contains("..") && fileName.matches(Regex("[A-Za-z0-9._-]+"))
+                        ) {
+                            val attachmentFile = File(attachmentDirectory, fileName)
+                            if (attachmentFile.isFile) {
+                                zip.putNextEntry(ZipEntry("attachments/$fileName"))
+                                attachmentFile.inputStream().use { input -> input.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                    }
+                }
+                Toast.makeText(context, "Item exported", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                Toast.makeText(context, e.message ?: "Item export failed", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingSingleItemExport = null
+        pendingSingleItemExportRelationships = emptyList()
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -2437,8 +2582,59 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             showPasteDialog = false
                         }
                     }) { Text(if (isEditMode) "Done" else "Edit") }
-                    if (selectedPkgId != null) {
-                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) { Text("Home", fontWeight = FontWeight.Bold) }
+                    if (selectedPkgId != null && selectedPkg != null) {
+                        TextButton(onClick = {
+                            val currentNode = currentPath.lastOrNull()
+                            val exportItem = if (currentNode == null) {
+                                LibraryPackage.fromJson(selectedPkg.toJson())
+                            } else {
+                                val copiedNode = Node.fromJson(currentNode.toJson())
+                                LibraryPackage(
+                                    id = copiedNode.id,
+                                    title = copiedNode.title,
+                                    isMarked = copiedNode.isMarked,
+                                    lastOpenedAt = copiedNode.lastOpenedAt,
+                                    lastEditedAt = copiedNode.lastEditedAt,
+                                    nodes = copiedNode.nodes,
+                                    subtitle = copiedNode.subtitle,
+                                    content = copiedNode.content,
+                                    customFields = copiedNode.customFields,
+                                    contentLinks = copiedNode.contentLinks,
+                                    contentFormats = copiedNode.contentFormats,
+                                    contentImages = copiedNode.contentImages,
+                                    contentFiles = copiedNode.contentFiles
+                                )
+                            }
+                            val includedIds = mutableSetOf(exportItem.id)
+                            fun collectIds(nodes: List<Node>) {
+                                nodes.forEach { node ->
+                                    includedIds.add(node.id)
+                                    collectIds(node.nodes)
+                                }
+                            }
+                            collectIds(exportItem.nodes)
+                            exportItem.contentLinks = exportItem.contentLinks
+                                .filter { includedIds.contains(it.targetItemId) }.toMutableList()
+                            fun pruneExternalLinks(node: Node) {
+                                node.contentLinks = node.contentLinks
+                                    .filter { includedIds.contains(it.targetItemId) }.toMutableList()
+                                node.nodes.forEach { pruneExternalLinks(it) }
+                            }
+                            exportItem.nodes.forEach { pruneExternalLinks(it) }
+                            pendingSingleItemExport = exportItem
+                            pendingSingleItemExportRelationships = relationships.filter {
+                                includedIds.contains(it.sourceItemId) && includedIds.contains(it.targetItemId)
+                            }
+                            val safeName = exportItem.title
+                                .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+                                .trim('.', '-', '_')
+                                .take(60)
+                                .ifBlank { "item" }
+                            exportItemLauncher.launch("$safeName.knowledge-item.zip")
+                        }) { Text("Export") }
+                        TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
+                            Text("Home", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             )
