@@ -5330,6 +5330,152 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
+    if (showTemplateManagerDialog) {
+        AlertDialog(
+            onDismissRequest = { showTemplateManagerDialog = false },
+            title = { Text("Manage templates") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (itemTemplates.isEmpty()) {
+                        Text(
+                            "No saved templates yet. Open an item in Edit Mode and choose Save as template.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "${itemTemplates.size} saved " + if (itemTemplates.size == 1) "template" else "templates",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        itemTemplates.sortedBy { it.name.lowercase() }.forEach { template ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                templateTargetIsRoot = true
+                                                templateTargetPackageId = null
+                                                templateTargetParentNodeId = null
+                                                pendingTemplateId = template.id
+                                                newTemplateItemTitle = template.name
+                                                showTemplateManagerDialog = false
+                                                showApplyTemplateDialog = true
+                                            }
+                                            .padding(vertical = 8.dp)
+                                    ) {
+                                        Text(template.name, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Reusable item structure",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        templateRenameTargetId = template.id
+                                        templateRenameDraft = template.name
+                                        showTemplateManagerDialog = false
+                                        showTemplateRenameDialog = true
+                                    }) { Text("Rename") }
+                                    TextButton(
+                                        onClick = {
+                                            templateDeleteTargetId = template.id
+                                            showTemplateManagerDialog = false
+                                            showTemplateDeleteDialog = true
+                                        },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                    ) { Text("Delete") }
+                                }
+                                Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTemplateManagerDialog = false }) { Text("Done") }
+            }
+        )
+    }
+
+    if (showTemplateRenameDialog) {
+        val template = itemTemplates.firstOrNull { it.id == templateRenameTargetId }
+        AlertDialog(
+            onDismissRequest = {
+                showTemplateRenameDialog = false
+                templateRenameTargetId = null
+                templateRenameDraft = ""
+                showTemplateManagerDialog = true
+            },
+            title = { Text("Rename template") },
+            text = {
+                OutlinedTextField(
+                    value = templateRenameDraft,
+                    onValueChange = { templateRenameDraft = it.take(60) },
+                    label = { Text("Template name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = template != null && templateRenameDraft.isNotBlank(),
+                    onClick = {
+                        templateRenameTargetId?.let { renameItemTemplate(it, templateRenameDraft) }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTemplateRenameDialog = false
+                    templateRenameTargetId = null
+                    templateRenameDraft = ""
+                    showTemplateManagerDialog = true
+                }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showTemplateDeleteDialog) {
+        val template = itemTemplates.firstOrNull { it.id == templateDeleteTargetId }
+        AlertDialog(
+            onDismissRequest = {
+                showTemplateDeleteDialog = false
+                templateDeleteTargetId = null
+                showTemplateManagerDialog = true
+            },
+            title = { Text("Delete template?") },
+            text = {
+                Text(
+                    "${template?.name ?: "This template"} will be removed from this workspace. Items already created from it will not be affected."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = template != null,
+                    onClick = { templateDeleteTargetId?.let { deleteItemTemplate(it) } },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete template") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTemplateDeleteDialog = false
+                    templateDeleteTargetId = null
+                    showTemplateManagerDialog = true
+                }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showTemplatePickerDialog) {
         AlertDialog(
             onDismissRequest = { showTemplatePickerDialog = false },
