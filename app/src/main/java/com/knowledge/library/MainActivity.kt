@@ -1774,7 +1774,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 if (!pkg.isArchived) traverse(pkg.nodes, emptyList(), listOf(pkg.title))
             }
         }
-        results.sortedByDescending { result -> if (result.itemId == result.pkg.id) result.pkg.deletedAt else findNode(result.pkg.nodes, result.itemId)?.deletedAt ?: 0L }
+        results
     }
 
     val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
