@@ -2448,6 +2448,39 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         return false
     }
 
+    fun restoreAllDeletedItems(): Int {
+        var restoredCount = 0
+
+        fun restoreNodeBranch(node: Node) {
+            if (node.isDeleted) restoredCount++
+            node.isDeleted = false
+            node.deletedAt = 0L
+            node.nodes.forEach { child -> restoreNodeBranch(child) }
+        }
+
+        packages.forEach { pkg ->
+            if (pkg.isDeleted) {
+                restoredCount++
+                pkg.isDeleted = false
+                pkg.deletedAt = 0L
+                pkg.nodes.forEach { child -> restoreNodeBranch(child) }
+            } else if (!pkg.isArchived) {
+                fun restoreVisibleBranches(nodes: List<Node>) {
+                    nodes.forEach { node ->
+                        when {
+                            node.isDeleted -> restoreNodeBranch(node)
+                            !node.isArchived -> restoreVisibleBranches(node.nodes)
+                        }
+                    }
+                }
+                restoreVisibleBranches(pkg.nodes)
+            }
+        }
+
+        if (restoredCount > 0) saveData(markAsEdited = false)
+        return restoredCount
+    }
+
     fun permanentlyDeleteItem(itemId: String): Boolean {
         val attachmentNames = linkedSetOf<String>()
         val removedIds = linkedSetOf<String>()
@@ -3719,6 +3752,21 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
+                                TextButton(onClick = {
+                                    val restoredCount = restoreAllDeletedItems()
+                                    searchQuery = ""
+                                    Toast.makeText(
+                                        context,
+                                        if (restoredCount > 0) {
+                                            "Restored $restoredCount ${if (restoredCount == 1) "item" else "items"}"
+                                        } else {
+                                            "Nothing to restore"
+                                        },
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }) {
+                                    Text("Restore all")
+                                }
                                 TextButton(onClick = { showEmptyTrashDialog = true }) {
                                     Text("Empty Trash", color = MaterialTheme.colorScheme.error)
                                 }
