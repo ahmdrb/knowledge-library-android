@@ -471,7 +471,11 @@ fun countPhraseOccurrencesBefore(text: String, phrase: String, offset: Int): Int
     return count
 }
 
-fun buildLinkedContent(text: String, links: List<ContentLink>): AnnotatedString {
+fun buildLinkedContent(
+    text: String,
+    links: List<ContentLink>,
+    formats: List<ContentFormatRange> = emptyList()
+): AnnotatedString {
     val resolved = links.mapNotNull { link ->
         val start = findPhraseOccurrence(text, link.phrase, link.occurrence)
         if (start < 0 || start + link.phrase.length > text.length) null
@@ -479,27 +483,85 @@ fun buildLinkedContent(text: String, links: List<ContentLink>): AnnotatedString 
     }.sortedBy { it.first }
 
     return buildAnnotatedString {
-        var cursor = 0
-        resolved.forEach { (start, end, targetId) ->
-            if (start < cursor) return@forEach
-            append(text.substring(cursor, start))
-            val spanStart = length
-            append(text.substring(start, end))
-            val spanEnd = length
-            addStringAnnotation("linked-item", targetId, spanStart, spanEnd)
-            addStyle(
-                SpanStyle(
-                    color = Color(0xFF0F62FE),
-                    textDecoration = TextDecoration.Underline,
-                    fontWeight = FontWeight.Medium
-                ),
-                spanStart,
-                spanEnd
-            )
-            cursor = end
+        append(text)
+        formats.forEach { format ->
+            val start = format.start.coerceIn(0, text.length)
+            val end = format.end.coerceIn(0, text.length)
+            if (start >= end) return@forEach
+            val style = when (format.format) {
+                "bold" -> SpanStyle(fontWeight = FontWeight.Bold)
+                "italic" -> SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                "underline" -> SpanStyle(textDecoration = TextDecoration.Underline)
+                "highlight" -> SpanStyle(background = Color(0xFFD0E2FF), color = Color(0xFF001D6C))
+                "code" -> SpanStyle(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    background = Color(0xFFE0E0E0)
+                )
+                else -> null
+            }
+            if (style != null) addStyle(style, start, end)
         }
-        append(text.substring(cursor))
+        resolved.forEach { (start, end, targetId) ->
+            addStringAnnotation("linked-item", targetId, start, end)
+            addStyle(
+                SpanStyle(color = Color(0xFF0F62FE), textDecoration = TextDecoration.Underline),
+                start,
+                end
+            )
+        }
     }
+}
+
+data class ContentFormatRange(
+    val start: Int,
+    val end: Int,
+    val format: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("start", start)
+        .put("end", end)
+        .put("format", format)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFormatRange(
+            start = obj.optInt("start", 0),
+            end = obj.optInt("end", 0),
+            format = obj.optString("format", "bold")
+        )
+    }
+}
+
+fun adjustFormatRangesForTextChange(
+    ranges: List<ContentFormatRange>,
+    oldText: String,
+    newText: String
+): List<ContentFormatRange> {
+    if (oldText == newText) return ranges
+    var prefix = 0
+    while (prefix < oldText.length && prefix < newText.length && oldText[prefix] == newText[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+    ) suffix++
+    val oldEnd = oldText.length - suffix
+    val newEnd = newText.length - suffix
+    val delta = newText.length - oldText.length
+
+    return ranges.mapNotNull { range ->
+        when {
+            range.end <= prefix -> range
+            range.start >= oldEnd -> range.copy(start = range.start + delta, end = range.end + delta)
+            range.start <= prefix && range.end >= oldEnd ->
+                range.copy(end = (range.end + delta).coerceAtLeast(range.start + 1))
+            range.start < prefix ->
+                range.copy(end = prefix).takeIf { it.start < it.end }
+            range.end > oldEnd ->
+                range.copy(start = newEnd, end = range.end + delta).takeIf { it.start < it.end }
+            else -> null
+        }
+    }.filter { it.start >= 0 && it.end <= newText.length && it.start < it.end }
 }
 
 data class Node(
@@ -510,7 +572,8 @@ data class Node(
     var subtitle: String = "",
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
-    var contentLinks: MutableList<ContentLink> = mutableListOf()
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -525,7 +588,10 @@ data class Node(
         customFields.forEach { (key, value) -> fields.put(key, value) }
         val links = JSONArray()
         contentLinks.forEach { links.put(it.toJson()) }
-        return obj.put("nodes", arr).put("customFields", fields).put("contentLinks", links)
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
     }
 
     companion object {
@@ -544,6 +610,10 @@ data class Node(
             val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
                 runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
             }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
             return Node(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled"),
@@ -552,7 +622,8 @@ data class Node(
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
                 customFields = fields,
-                contentLinks = contentLinks
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
             )
         }
     }
@@ -565,7 +636,8 @@ data class LibraryPackage(
     var subtitle: String = "",
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
-    var contentLinks: MutableList<ContentLink> = mutableListOf()
+    var contentLinks: MutableList<ContentLink> = mutableListOf(),
+    var contentFormats: MutableList<ContentFormatRange> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -579,7 +651,10 @@ data class LibraryPackage(
         customFields.forEach { (key, value) -> fields.put(key, value) }
         val links = JSONArray()
         contentLinks.forEach { links.put(it.toJson()) }
-        return obj.put("nodes", arr).put("customFields", fields).put("contentLinks", links)
+        val formats = JSONArray()
+        contentFormats.forEach { formats.put(it.toJson()) }
+        return obj.put("nodes", arr).put("customFields", fields)
+            .put("contentLinks", links).put("contentFormats", formats)
     }
 
     companion object {
@@ -598,6 +673,10 @@ data class LibraryPackage(
             val contentLinks = (0 until linkArray.length()).mapNotNull { index ->
                 runCatching { ContentLink.fromJson(linkArray.getJSONObject(index)) }.getOrNull()
             }.toMutableList()
+            val formatArray = obj.optJSONArray("contentFormats") ?: JSONArray()
+            val contentFormats = (0 until formatArray.length()).mapNotNull { index ->
+                runCatching { ContentFormatRange.fromJson(formatArray.getJSONObject(index)) }.getOrNull()
+            }.toMutableList()
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
@@ -605,7 +684,8 @@ data class LibraryPackage(
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
                 customFields = fields,
-                contentLinks = contentLinks
+                contentLinks = contentLinks,
+                contentFormats = contentFormats
             )
         }
     }
@@ -843,7 +923,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         subtitle = node.subtitle,
         content = node.content,
         customFields = node.customFields.toMutableMap(),
-        contentLinks = node.contentLinks.toMutableList()
+        contentLinks = node.contentLinks.toMutableList(),
+        contentFormats = node.contentFormats.toMutableList()
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -853,7 +934,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             subtitle = pkg.subtitle,
             content = pkg.content,
             customFields = pkg.customFields.toMutableMap(),
-            contentLinks = pkg.contentLinks.toMutableList()
+            contentLinks = pkg.contentLinks.toMutableList(),
+            contentFormats = pkg.contentFormats.toMutableList()
         )
     }
 
@@ -1422,6 +1504,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageContent = pageNode?.content ?: selectedPkg!!.content
                 val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
                 val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
+                val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
@@ -1429,8 +1512,72 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
-                var pageContentEditor by remember(pageKey) { mutableStateOf(TextFieldValue(pageContent)) }
+                var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
+                var pageContentEditor by remember(pageKey) {
+                    mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
+                }
                 var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+
+                fun persistPageContentFormats() {
+                    if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
+                    else selectedPkg!!.contentFormats = pageContentFormatsDraft.toMutableList()
+                    saveData()
+                }
+
+                fun applyPageFormat(format: String) {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select text to format.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val alreadyApplied = pageContentFormatsDraft.any {
+                        it.start == start && it.end == end && it.format == format
+                    }
+                    pageContentFormatsDraft = if (alreadyApplied) {
+                        pageContentFormatsDraft.filterNot { it.start == start && it.end == end && it.format == format }
+                    } else {
+                        pageContentFormatsDraft + ContentFormatRange(start, end, format)
+                    }
+                    persistPageContentFormats()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft),
+                        TextRange(start, end)
+                    )
+                }
+
+                fun applyBulletList() {
+                    val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
+                    if (start >= end) {
+                        Toast.makeText(context, "Select one or more lines first.", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    val text = pageContentEditor.text
+                    val blockStart = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+                    val foundEnd = text.indexOf('\n', end)
+                    val blockEnd = if (foundEnd < 0) text.length else foundEnd
+                    val block = text.substring(blockStart, blockEnd)
+                    val bulletBlock = block.lines().joinToString("\n") { line ->
+                        if (line.startsWith("• ")) line else "• $line"
+                    }
+                    val updatedText = text.replaceRange(blockStart, blockEnd, bulletBlock)
+                    val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, text, updatedText)
+                    pageContentDraft = updatedText
+                    pageContentFormatsDraft = updatedFormats
+                    if (pageNode != null) {
+                        pageNode.content = updatedText
+                        pageNode.contentFormats = updatedFormats.toMutableList()
+                    } else {
+                        selectedPkg!!.content = updatedText
+                        selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                    }
+                    saveData()
+                    pageContentEditor = TextFieldValue(
+                        buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
+                        TextRange(blockStart, (blockStart + bulletBlock.length).coerceAtMost(updatedText.length))
+                    )
+                }
 
                 fun addPageContentLink(targetId: String, phrase: String, occurrence: Int) {
                     if (phrase.isBlank() || targetId == currentPageItemId) return
@@ -1539,9 +1686,23 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     OutlinedTextField(
                                         value = pageContentEditor,
                                         onValueChange = {
-                                            pageContentEditor = it
+                                            val updatedFormats = adjustFormatRangesForTextChange(
+                                                pageContentFormatsDraft,
+                                                pageContentEditor.text,
+                                                it.text
+                                            )
                                             pageContentDraft = it.text
-                                            if (pageNode != null) pageNode.content = it.text else selectedPkg!!.content = it.text
+                                            pageContentFormatsDraft = updatedFormats
+                                            if (pageNode != null) {
+                                                pageNode.content = it.text
+                                                pageNode.contentFormats = updatedFormats.toMutableList()
+                                            } else {
+                                                selectedPkg!!.content = it.text
+                                                selectedPkg!!.contentFormats = updatedFormats.toMutableList()
+                                            }
+                                            pageContentEditor = it.copy(
+                                                annotatedString = buildLinkedContent(it.text, pageContentLinks, updatedFormats)
+                                            )
                                             saveData()
                                         },
                                         label = { Text("Main content") },
@@ -1554,11 +1715,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            TextButton(onClick = { openLinkPickerForSelection() }) {
-                                                Text("Link selected text")
-                                            }
+                                            TextButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            TextButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            TextButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            TextButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            TextButton(onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            TextButton(onClick = { applyBulletList() }) { Text("• List") }
+                                            TextButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
                                             matchingItemsForSelection.forEach { match ->
                                                 TextButton(onClick = {
                                                     val occurrence = countPhraseOccurrencesBefore(
@@ -1612,7 +1777,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks)
+                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
                                         ClickableText(
                                             text = linkedContent,
                                             style = MaterialTheme.typography.bodyLarge.copy(
