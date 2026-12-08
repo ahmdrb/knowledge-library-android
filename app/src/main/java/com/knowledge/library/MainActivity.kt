@@ -2036,6 +2036,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         ).sortedBy { it.start }
                                         var contentCursor = 0
 
+                                        @Composable
                                         fun renderProse(start: Int, end: Int) {
                                             if (end <= start) return
                                             val inlineMath = parseInlineMathBlocks(pageContentDraft, start, end)
