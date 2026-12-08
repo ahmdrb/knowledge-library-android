@@ -1415,6 +1415,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
     var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
+    var showWorkspaceOverview by remember { mutableStateOf(false) }
     var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var showCreateWorkspaceDialog by remember { mutableStateOf(false) }
@@ -3097,6 +3098,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     )
                                 }
                             }
+                            Divider()
+                            DropdownMenuItem(text = { Text("Workspace overview") }, onClick = {
+                                showWorkspaceMenu = false
+                                showWorkspaceOverview = true
+                            })
                             if (isEditMode) {
                                 Divider()
                                 DropdownMenuItem(text = { Text("New workspace") }, onClick = {
@@ -4502,6 +4508,75 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
+    if (showWorkspaceOverview) {
+        val overview = calculateWorkspaceStats(packages, relationships, itemTemplates)
+        AlertDialog(
+            onDismissRequest = { showWorkspaceOverview = false },
+            title = { Text(activeWorkspace?.name?.let { "$it overview" } ?: "Workspace overview") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("ACTIVE ITEMS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(overview.activeItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("ARCHIVED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(overview.archivedItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    WorkspaceOverviewStatRow("Top-level collections", overview.topLevelCollections.toString())
+                    WorkspaceOverviewStatRow("Nested items", overview.nestedItems.toString())
+                    WorkspaceOverviewStatRow("Starred items", overview.starredItems.toString())
+                    WorkspaceOverviewStatRow("Unique tags", overview.uniqueTags.toString())
+                    WorkspaceOverviewStatRow("Relationships", overview.relationships.toString())
+                    WorkspaceOverviewStatRow("Saved templates", overview.templates.toString())
+                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    Text("ATTACHMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                    WorkspaceOverviewStatRow("Images", overview.images.toString())
+                    WorkspaceOverviewStatRow("Files", overview.files.toString())
+                    if (overview.lastEditedAt > 0L) {
+                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                        Text("Last edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            android.text.format.DateUtils.getRelativeTimeSpanString(
+                                overview.lastEditedAt,
+                                System.currentTimeMillis(),
+                                android.text.format.DateUtils.MINUTE_IN_MILLIS
+                            ).toString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        "Counts are limited to this workspace. Archived branches include their nested items; attachments include both active and archived items.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWorkspaceOverview = false }) { Text("Done") }
+            }
+        )
+    }
+
     if (showCreateWorkspaceDialog) {
         AlertDialog(
             onDismissRequest = { showCreateWorkspaceDialog = false },
@@ -5083,6 +5158,99 @@ fun NodeRow(
             }
         }
         Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+data class WorkspaceOverviewStats(
+    val activeItems: Int = 0,
+    val archivedItems: Int = 0,
+    val topLevelCollections: Int = 0,
+    val nestedItems: Int = 0,
+    val starredItems: Int = 0,
+    val uniqueTags: Int = 0,
+    val relationships: Int = 0,
+    val templates: Int = 0,
+    val images: Int = 0,
+    val files: Int = 0,
+    val lastEditedAt: Long = 0L
+)
+
+fun calculateWorkspaceStats(
+    packages: List<LibraryPackage>,
+    relationships: List<ItemRelationship>,
+    templates: List<ItemTemplate>
+): WorkspaceOverviewStats {
+    var activeItems = 0
+    var archivedItems = 0
+    var topLevelCollections = 0
+    var nestedItems = 0
+    var starredItems = 0
+    var images = 0
+    var files = 0
+    var lastEditedAt = 0L
+    val tags = linkedSetOf<String>()
+
+    fun collectTags(itemTags: List<String>) {
+        itemTags.map { it.trim().removePrefix("#").trim() }
+            .filter { it.isNotBlank() }
+            .forEach { tags.add(it.lowercase()) }
+    }
+
+    fun collectNode(node: Node, parentArchived: Boolean) {
+        val archived = parentArchived || node.isArchived
+        if (archived) {
+            archivedItems++
+        } else {
+            activeItems++
+            nestedItems++
+            if (node.isMarked) starredItems++
+            collectTags(node.tags)
+        }
+        images += node.contentImages.size
+        files += node.contentFiles.size
+        if (node.lastEditedAt > lastEditedAt) lastEditedAt = node.lastEditedAt
+        node.nodes.forEach { child -> collectNode(child, archived) }
+    }
+
+    packages.forEach { pkg ->
+        if (pkg.isArchived) {
+            archivedItems++
+        } else {
+            activeItems++
+            topLevelCollections++
+            if (pkg.isMarked) starredItems++
+            collectTags(pkg.tags)
+        }
+        images += pkg.contentImages.size
+        files += pkg.contentFiles.size
+        if (pkg.lastEditedAt > lastEditedAt) lastEditedAt = pkg.lastEditedAt
+        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived) }
+    }
+
+    return WorkspaceOverviewStats(
+        activeItems = activeItems,
+        archivedItems = archivedItems,
+        topLevelCollections = topLevelCollections,
+        nestedItems = nestedItems,
+        starredItems = starredItems,
+        uniqueTags = tags.size,
+        relationships = relationships.size,
+        templates = templates.size,
+        images = images,
+        files = files,
+        lastEditedAt = lastEditedAt
+    )
+}
+
+@Composable
+fun WorkspaceOverviewStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
