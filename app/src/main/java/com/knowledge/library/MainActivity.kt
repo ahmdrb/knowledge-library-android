@@ -3493,14 +3493,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly && !showTrashOnly,
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
                             label = { Text("All") }
                         )
-                        FilterChip(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; showTrashOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
                             selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && !showArchivedOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
                             label = { Text("Items") }
                         )
                         FilterChip(
@@ -3508,6 +3508,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             onClick = {
                                 selectedTagFilter = null
                                 showArchivedOnly = false
+                                showTrashOnly = false
                                 showStarredOnly = !showStarredOnly
                                 if (showStarredOnly) {
                                     showRecentOnly = false
@@ -3522,6 +3523,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             onClick = {
                                 selectedTagFilter = null
                                 showArchivedOnly = false
+                                showTrashOnly = false
                                 showRecentOnly = !showRecentOnly
                                 if (showRecentOnly) {
                                     showStarredOnly = false
@@ -3536,6 +3538,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             onClick = {
                                 selectedTagFilter = null
                                 showArchivedOnly = false
+                                showTrashOnly = false
                                 showRecentlyEditedOnly = !showRecentlyEditedOnly
                                 if (showRecentlyEditedOnly) {
                                     showStarredOnly = false
@@ -3547,7 +3550,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                         FilterChip(
                             selected = selectedTagFilter != null,
-                            onClick = { showArchivedOnly = false; showTagBrowserDialog = true },
+                            onClick = { showArchivedOnly = false; showTrashOnly = false; showTagBrowserDialog = true },
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(selectedTagFilter?.let { "#$it" } ?: "Tags")
@@ -3561,6 +3564,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             selected = showArchivedOnly,
                             onClick = {
                                 showArchivedOnly = !showArchivedOnly
+                                showTrashOnly = false
                                 if (showArchivedOnly) {
                                     showStarredOnly = false
                                     showRecentOnly = false
@@ -3571,6 +3575,22 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             },
                             label = { Text("Archived") }
+                        )
+                        FilterChip(
+                            selected = showTrashOnly,
+                            onClick = {
+                                showTrashOnly = !showTrashOnly
+                                if (showTrashOnly) {
+                                    showArchivedOnly = false
+                                    showStarredOnly = false
+                                    showRecentOnly = false
+                                    showRecentlyEditedOnly = false
+                                    selectedTagFilter = null
+                                    searchFilterPkgId = null
+                                    searchScope = "all"
+                                }
+                            },
+                            label = { Text("Trash") }
                         )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
@@ -3623,6 +3643,72 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             setItemArchived(result.itemId, false)
                                             Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
                                         }) { Text("Restore") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (showTrashOnly) {
+                    val visibleTrash = deletedResults.filter { result ->
+                        searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
+                            result.pathNames.joinToString(" > ").contains(searchQuery, ignoreCase = true)
+                    }
+                    if (visibleTrash.isEmpty()) {
+                        Text(
+                            if (searchQuery.isBlank()) "Trash is empty." else "No deleted items match '$searchQuery'.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(visibleTrash, key = { it.itemId }) { result ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f).clickable {
+                                                val reference = ItemReference(
+                                                    id = result.itemId,
+                                                    title = result.title,
+                                                    packageId = result.pkg.id,
+                                                    nodePathIds = if (result.itemId == result.pkg.id) emptyList() else result.ancestorIds + result.itemId,
+                                                    breadcrumb = (result.pathNames + result.title).joinToString(" / ")
+                                                )
+                                                openItemReference(reference)
+                                                showTrashOnly = false
+                                            }
+                                        ) {
+                                            Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                result.pathNames.joinToString(" > "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val deletedAt = if (result.itemId == result.pkg.id) result.pkg.deletedAt
+                                                else findNode(result.pkg.nodes, result.itemId)?.deletedAt ?: 0L
+                                            if (deletedAt > 0L) {
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    "Deleted " + android.text.format.DateUtils.getRelativeTimeSpanString(deletedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            TextButton(onClick = {
+                                                setItemDeleted(result.itemId, false)
+                                                Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
+                                            }) { Text("Restore") }
+                                            TextButton(onClick = { trashDeleteTargetId = result.itemId }) {
+                                                Text("Delete forever", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
                                     }
                                 }
                             }
