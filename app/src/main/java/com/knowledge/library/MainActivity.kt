@@ -1,11 +1,14 @@
 package com.knowledgelibrary
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileOutputStream
+import androidx.core.content.FileProvider
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -437,6 +440,35 @@ Return the outline directly in chat as plain text. Do not create or attach a dow
 FINAL INSTRUCTION
 Analyze the user-provided file(s) and produce a comprehensive, deeply hierarchical, source-grounded Knowledge Outline. Start immediately with the unnumbered root topic when the source is accessible and sufficient. Prioritize source fidelity, independent concept separation, accurate hierarchy, meaningful coverage, local numbering, exact four-space indentation, and validation. Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
 """
+
+data class ContentFile(
+    val id: String = UUID.randomUUID().toString(),
+    val fileName: String,
+    val displayName: String,
+    val mimeType: String = "application/octet-stream",
+    val sizeBytes: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("fileName", fileName)
+        .put("displayName", displayName)
+        .put("mimeType", mimeType)
+        .put("sizeBytes", sizeBytes)
+
+    companion object {
+        fun fromJson(obj: JSONObject) = ContentFile(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            fileName = obj.optString("fileName", "").let { name ->
+                if (name.isNotBlank() && name == File(name).name &&
+                    !name.contains("..") && name.matches(Regex("[A-Za-z0-9._-]+"))
+                ) name else ""
+            },
+            displayName = obj.optString("displayName", "File"),
+            mimeType = obj.optString("mimeType", "application/octet-stream"),
+            sizeBytes = obj.optLong("sizeBytes", 0L).coerceAtLeast(0L)
+        )
+    }
+}
 
 data class ContentImage(
     val id: String = UUID.randomUUID().toString(),
@@ -883,6 +915,61 @@ fun readZipEntryLimited(input: ZipInputStream, maxBytes: Int): ByteArray {
 }
 
 @Composable
+fun AttachmentFileRow(
+    file: ContentFile,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val extension = file.displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+        ?.uppercase()?.take(5) ?: "FILE"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(extension, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                file.displayName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                android.text.format.Formatter.formatShortFileSize(context, file.sizeBytes),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text("Open")
+        }
+        if (onRemove != null) {
+            TextButton(
+                onClick = onRemove,
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Remove") }
+        }
+    }
+}
+
+@Composable
 fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Unit)? = null) {
     val bitmap = remember(file.absolutePath, file.lastModified()) {
         if (!file.exists()) null else runCatching {
@@ -989,7 +1076,8 @@ data class Node(
     var customFields: MutableMap<String, String> = mutableMapOf(),
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
-    var contentImages: MutableList<ContentImage> = mutableListOf()
+    var contentImages: MutableList<ContentImage> = mutableListOf(),
+    var contentFiles: MutableList<ContentFile> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1008,8 +1096,11 @@ data class Node(
         contentFormats.forEach { formats.put(it.toJson()) }
         val images = JSONArray()
         contentImages.forEach { images.put(it.toJson()) }
+        val files = JSONArray()
+        contentFiles.forEach { files.put(it.toJson()) }
         return obj.put("nodes", arr).put("customFields", fields)
-            .put("contentLinks", links).put("contentFormats", formats).put("contentImages", images)
+            .put("contentLinks", links).put("contentFormats", formats)
+            .put("contentImages", images).put("contentFiles", files)
     }
 
     companion object {
@@ -1036,6 +1127,10 @@ data class Node(
             val contentImages = (0 until imageArray.length()).mapNotNull { index ->
                 runCatching { ContentImage.fromJson(imageArray.getJSONObject(index)) }.getOrNull()
             }.filter { it.fileName.isNotBlank() }.toMutableList()
+            val fileArray = obj.optJSONArray("contentFiles") ?: JSONArray()
+            val contentFiles = (0 until fileArray.length()).mapNotNull { index ->
+                runCatching { ContentFile.fromJson(fileArray.getJSONObject(index)) }.getOrNull()
+            }.filter { it.fileName.isNotBlank() }.toMutableList()
             return Node(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled"),
@@ -1046,7 +1141,8 @@ data class Node(
                 customFields = fields,
                 contentLinks = contentLinks,
                 contentFormats = contentFormats,
-                contentImages = contentImages
+                contentImages = contentImages,
+                contentFiles = contentFiles
             )
         }
     }
@@ -1061,7 +1157,8 @@ data class LibraryPackage(
     var customFields: MutableMap<String, String> = mutableMapOf(),
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
-    var contentImages: MutableList<ContentImage> = mutableListOf()
+    var contentImages: MutableList<ContentImage> = mutableListOf(),
+    var contentFiles: MutableList<ContentFile> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1079,8 +1176,11 @@ data class LibraryPackage(
         contentFormats.forEach { formats.put(it.toJson()) }
         val images = JSONArray()
         contentImages.forEach { images.put(it.toJson()) }
+        val files = JSONArray()
+        contentFiles.forEach { files.put(it.toJson()) }
         return obj.put("nodes", arr).put("customFields", fields)
-            .put("contentLinks", links).put("contentFormats", formats).put("contentImages", images)
+            .put("contentLinks", links).put("contentFormats", formats)
+            .put("contentImages", images).put("contentFiles", files)
     }
 
     companion object {
@@ -1107,6 +1207,10 @@ data class LibraryPackage(
             val contentImages = (0 until imageArray.length()).mapNotNull { index ->
                 runCatching { ContentImage.fromJson(imageArray.getJSONObject(index)) }.getOrNull()
             }.filter { it.fileName.isNotBlank() }.toMutableList()
+            val fileArray = obj.optJSONArray("contentFiles") ?: JSONArray()
+            val contentFiles = (0 until fileArray.length()).mapNotNull { index ->
+                runCatching { ContentFile.fromJson(fileArray.getJSONObject(index)) }.getOrNull()
+            }.filter { it.fileName.isNotBlank() }.toMutableList()
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
@@ -1116,7 +1220,8 @@ data class LibraryPackage(
                 customFields = fields,
                 contentLinks = contentLinks,
                 contentFormats = contentFormats,
-                contentImages = contentImages
+                contentImages = contentImages,
+                contentFiles = contentFiles
             )
         }
     }
@@ -1243,6 +1348,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var isEditMode by remember { mutableStateOf(false) }
     var pendingImageTargetId by remember { mutableStateOf<String?>(null) }
     var pendingImagePackageId by remember { mutableStateOf<String?>(null) }
+    var pendingDocumentTargetId by remember { mutableStateOf<String?>(null) }
+    var pendingDocumentPackageId by remember { mutableStateOf<String?>(null) }
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
@@ -1358,7 +1465,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         customFields = node.customFields.toMutableMap(),
         contentLinks = node.contentLinks.toMutableList(),
         contentFormats = node.contentFormats.toMutableList(),
-        contentImages = node.contentImages.toMutableList()
+        contentImages = node.contentImages.toMutableList(),
+        contentFiles = node.contentFiles.toMutableList()
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -1370,7 +1478,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             customFields = pkg.customFields.toMutableMap(),
             contentLinks = pkg.contentLinks.toMutableList(),
             contentFormats = pkg.contentFormats.toMutableList(),
-            contentImages = pkg.contentImages.toMutableList()
+            contentImages = pkg.contentImages.toMutableList(),
+            contentFiles = pkg.contentFiles.toMutableList()
         )
     }
 
@@ -1443,6 +1552,53 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val added = appendTo(pkg.nodes)
         if (added) saveData()
         return added
+    }
+
+    fun appendFileToItem(packageId: String, targetId: String, file: ContentFile): Boolean {
+        val pkg = packages.firstOrNull { it.id == packageId } ?: return false
+        if (pkg.id == targetId) {
+            pkg.contentFiles.add(file)
+            saveData()
+            return true
+        }
+        fun appendTo(nodes: List<Node>): Boolean {
+            for (node in nodes) {
+                if (node.id == targetId) {
+                    node.contentFiles.add(file)
+                    return true
+                }
+                if (appendTo(node.nodes)) return true
+            }
+            return false
+        }
+        val added = appendTo(pkg.nodes)
+        if (added) saveData()
+        return added
+    }
+
+    fun openDocumentAttachment(file: ContentFile) {
+        val storedFile = File(File(context.filesDir, "attachments"), file.fileName)
+        if (!storedFile.isFile) {
+            Toast.makeText(context, "Attachment is missing", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                storedFile
+            )
+            val mimeType = file.mimeType.takeIf { it.isNotBlank() } ?: "*/*"
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(viewIntent, "Open attachment"))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No installed app can open this file", Toast.LENGTH_LONG).show()
+        } catch (e: Throwable) {
+            Toast.makeText(context, "Could not open attachment", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun clearWorkspaceNavigation() {
@@ -1728,6 +1884,69 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         pendingImagePackageId = null
     }
 
+    val documentPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val targetId = pendingDocumentTargetId
+            val packageId = pendingDocumentPackageId
+            var destination: File? = null
+            try {
+                if (targetId == null || packageId == null) error("No item selected")
+                var displayName = "Document"
+                context.contentResolver.query(
+                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) {
+                            cursor.getString(nameIndex)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                        }
+                    }
+                }
+                val mimeType = context.contentResolver.getType(uri) ?: MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(displayName.substringAfterLast('.', "").lowercase())
+                    ?: "application/octet-stream"
+                val extensionFromName = displayName.substringAfterLast('.', "")
+                    .lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }
+                val extension = extensionFromName
+                    ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+                    ?: "bin"
+                val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+                val fileName = UUID.randomUUID().toString() + "." + extension
+                destination = File(directory, fileName)
+                var totalBytes = 0L
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination!!).use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            totalBytes += count
+                            if (totalBytes > 50L * 1024L * 1024L) {
+                                error("Files must be 50 MB or smaller")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                } ?: error("Could not read selected file")
+                val attachment = ContentFile(
+                    fileName = fileName,
+                    displayName = displayName,
+                    mimeType = mimeType,
+                    sizeBytes = totalBytes
+                )
+                if (!appendFileToItem(packageId, targetId, attachment)) {
+                    error("The item could not be found")
+                }
+                Toast.makeText(context, "File attached", Toast.LENGTH_SHORT).show()
+            } catch (e: Throwable) {
+                destination?.delete()
+                Toast.makeText(context, e.message ?: "Could not attach file", Toast.LENGTH_LONG).show()
+            }
+        }
+        pendingDocumentTargetId = null
+        pendingDocumentPackageId = null
+    }
+
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { selectedUri ->
             try {
@@ -1766,7 +1985,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 !fileName.contains("..") &&
                                                 fileName.matches(Regex("[A-Za-z0-9._-]+"))
                                             if (safeName) {
-                                                val bytes = readZipEntryLimited(zip, 20 * 1024 * 1024)
+                                                val bytes = readZipEntryLimited(zip, 50 * 1024 * 1024)
                                                 totalUncompressed += bytes.size
                                                 stagedAttachments[fileName] = bytes
                                             } else {
@@ -1829,7 +2048,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Toast.makeText(
                     context,
                     if (stagedAttachments.isNotEmpty()) {
-                        "Backup imported with ${stagedAttachments.size} images"
+                        "Backup imported with ${stagedAttachments.size} attachments"
                     } else {
                         "Imported successfully"
                     },
@@ -1855,16 +2074,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     .put("packages", packageArray)
                     .put("relationships", relationshipArray)
 
-                val imageFileNames = linkedSetOf<String>()
-                fun collectImages(nodes: List<Node>) {
+                val attachmentFileNames = linkedSetOf<String>()
+                fun collectAttachments(nodes: List<Node>) {
                     nodes.forEach { node ->
-                        node.contentImages.forEach { imageFileNames.add(it.fileName) }
-                        collectImages(node.nodes)
+                        node.contentImages.forEach { attachmentFileNames.add(it.fileName) }
+                        node.contentFiles.forEach { attachmentFileNames.add(it.fileName) }
+                        collectAttachments(node.nodes)
                     }
                 }
                 packages.forEach { packageItem ->
-                    packageItem.contentImages.forEach { imageFileNames.add(it.fileName) }
-                    collectImages(packageItem.nodes)
+                    packageItem.contentImages.forEach { attachmentFileNames.add(it.fileName) }
+                    packageItem.contentFiles.forEach { attachmentFileNames.add(it.fileName) }
+                    collectAttachments(packageItem.nodes)
                 }
 
                 val attachmentDirectory = File(context.filesDir, "attachments")
@@ -1875,7 +2096,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
 
-                    imageFileNames.forEach { fileName ->
+                    attachmentFileNames.forEach { fileName ->
                         if (fileName.isNotBlank() && fileName == File(fileName).name &&
                             !fileName.contains("..") && fileName.matches(Regex("[A-Za-z0-9._-]+"))
                         ) {
@@ -2158,6 +2379,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
                 val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
                 val pageImages = pageNode?.contentImages ?: selectedPkg!!.contentImages
+                val pageFiles = pageNode?.contentFiles ?: selectedPkg!!.contentFiles
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
@@ -2384,7 +2606,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
-                            if (isEditMode || pageContentDraft.isNotBlank() || pageImages.isNotEmpty()) {
+                            if (isEditMode || pageContentDraft.isNotBlank() || pageImages.isNotEmpty() || pageFiles.isNotEmpty()) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
                                     OutlinedTextField(
@@ -2422,6 +2644,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         TextButton(onClick = { insertMarkdownTable() }) { Text("Insert table") }
                                         TextButton(onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
                                         TextButton(onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
+                                         TextButton(onClick = {
+                                             pendingDocumentTargetId = currentPageItemId
+                                             pendingDocumentPackageId = selectedPkg!!.id
+                                             documentPickerLauncher.launch(arrayOf("*/*"))
+                                         }) { Text("Add file") }
                                          TextButton(onClick = {
                                              pendingImageTargetId = currentPageItemId
                                              pendingImagePackageId = selectedPkg!!.id
@@ -2516,6 +2743,30 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 pageNode.contentImages = pageNode.contentImages.filterNot { it.id == image.id }.toMutableList()
                                             } else {
                                                 selectedPkg!!.contentImages = selectedPkg!!.contentImages.filterNot { it.id == image.id }.toMutableList()
+                                            }
+                                            saveData()
+                                        }) else null
+                                    )
+                                }
+                            }
+
+                            if (pageFiles.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    "Files",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                pageFiles.forEach { attachment ->
+                                    AttachmentFileRow(
+                                        file = attachment,
+                                        onOpen = { openDocumentAttachment(attachment) },
+                                        onRemove = if (isEditMode) ({
+                                            if (pageNode != null) {
+                                                pageNode.contentFiles = pageNode.contentFiles.filterNot { it.id == attachment.id }.toMutableList()
+                                            } else {
+                                                selectedPkg!!.contentFiles = selectedPkg!!.contentFiles.filterNot { it.id == attachment.id }.toMutableList()
                                             }
                                             saveData()
                                         }) else null
