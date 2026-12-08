@@ -2161,7 +2161,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
                                             }
                                         )
-                                        }
                                     }
                                 }
                             }
