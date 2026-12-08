@@ -1071,6 +1071,7 @@ data class Node(
     var title: String = "",
     var nodes: MutableList<Node> = mutableListOf(),
     var isMarked: Boolean = false,
+    var lastOpenedAt: Long = 0L,
     var subtitle: String = "",
     var content: String = "",
     var customFields: MutableMap<String, String> = mutableMapOf(),
@@ -1084,6 +1085,7 @@ data class Node(
             .put("id", id)
             .put("title", title)
             .put("isMarked", isMarked)
+            .put("lastOpenedAt", lastOpenedAt)
             .put("subtitle", subtitle)
             .put("content", content)
         val arr = JSONArray()
@@ -1136,6 +1138,7 @@ data class Node(
                 title = obj.optString("title", "Untitled"),
                 nodes = childNodes,
                 isMarked = obj.optBoolean("isMarked", false),
+                lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
                 customFields = fields,
@@ -1152,6 +1155,7 @@ data class LibraryPackage(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
     var isMarked: Boolean = false,
+    var lastOpenedAt: Long = 0L,
     var nodes: MutableList<Node> = mutableListOf(),
     var subtitle: String = "",
     var content: String = "",
@@ -1166,6 +1170,7 @@ data class LibraryPackage(
             .put("id", id)
             .put("title", title)
             .put("isMarked", isMarked)
+            .put("lastOpenedAt", lastOpenedAt)
             .put("subtitle", subtitle)
             .put("content", content)
         val arr = JSONArray()
@@ -1217,6 +1222,7 @@ data class LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
                 isMarked = obj.optBoolean("isMarked", false),
+                lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
@@ -1286,7 +1292,13 @@ data class SearchResult(
     val ancestorIds: List<String>,
     val pathNames: List<String>,
     val matchingAttachments: List<String> = emptyList(),
-    val isStarred: Boolean = false
+    val isStarred: Boolean = false,
+    val lastOpenedAt: Long = 0L
+)
+
+data class RecentItemResult(
+    val reference: ItemReference,
+    val lastOpenedAt: Long
 )
 
 class MainActivity : ComponentActivity() {
@@ -1410,9 +1422,46 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
+    var showRecentOnly by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
+
+    val recentResults = remember(packages, itemReferences) {
+        val results = mutableListOf<RecentItemResult>()
+        packages.forEach { pkg ->
+            if (pkg.lastOpenedAt > 0L) {
+                results.add(
+                    RecentItemResult(
+                        ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title),
+                        pkg.lastOpenedAt
+                    )
+                )
+            }
+            fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                nodes.forEach { node ->
+                    if (node.lastOpenedAt > 0L) {
+                        val names = parentNames + node.title
+                        results.add(
+                            RecentItemResult(
+                                ItemReference(
+                                    node.id,
+                                    node.title,
+                                    pkg.id,
+                                    ancestors + node.id,
+                                    names.joinToString(" / ")
+                                ),
+                                node.lastOpenedAt
+                            )
+                        )
+                    }
+                    traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                }
+            }
+            traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+        }
+        results.sortedByDescending { it.lastOpenedAt }.take(40)
+    }
     
     var selectionMode by remember { mutableStateOf(false) }
     var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
@@ -1471,7 +1520,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         results
     }
 
-    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId, showStarredOnly) {
+    val searchResults = remember(searchQuery, packages, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -1526,7 +1575,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 ancestorIds = ancestors,
                                 pathNames = pathNames,
                                 matchingAttachments = matchingAttachments,
-                                isStarred = node.isMarked
+                                isStarred = node.isMarked,
+                                lastOpenedAt = node.lastOpenedAt
                             )
                         )
                     }
@@ -1551,13 +1601,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             ancestorIds = emptyList(),
                             pathNames = listOf(pkg.title),
                             matchingAttachments = rootAttachments,
-                            isStarred = pkg.isMarked
+                            isStarred = pkg.isMarked,
+                            lastOpenedAt = pkg.lastOpenedAt
                         )
                     )
                 }
                 traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title))
             }
-            if (showStarredOnly) results.filter { it.isStarred } else results
+            when {
+                showStarredOnly -> results.filter { it.isStarred }
+                showRecentOnly -> results.filter { it.lastOpenedAt > 0L }
+                else -> results
+            }
         }
     }
 
@@ -1571,6 +1626,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         title = node.title,
         nodes = node.nodes.map { deepCopy(it) }.toMutableList(),
         isMarked = node.isMarked,
+        lastOpenedAt = node.lastOpenedAt,
         subtitle = node.subtitle,
         content = node.content,
         customFields = node.customFields.toMutableMap(),
@@ -1591,7 +1647,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentFormats = pkg.contentFormats.toMutableList(),
             contentImages = pkg.contentImages.toMutableList(),
             contentFiles = pkg.contentFiles.toMutableList(),
-            isMarked = pkg.isMarked
+            isMarked = pkg.isMarked,
+            lastOpenedAt = pkg.lastOpenedAt
         )
     }
 
@@ -1836,7 +1893,26 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         return null
     }
 
+    fun markItemOpened(itemId: String) {
+        val openedAt = System.currentTimeMillis()
+        val pkg = packages.firstOrNull { it.id == itemId }
+        if (pkg != null) {
+            pkg.lastOpenedAt = openedAt
+            saveData()
+            return
+        }
+        for (owner in packages) {
+            val node = findNode(owner.nodes, itemId)
+            if (node != null) {
+                node.lastOpenedAt = openedAt
+                saveData()
+                return
+            }
+        }
+    }
+
     fun openItemReference(reference: ItemReference) {
+        markItemOpened(reference.id)
         selectedPkgId = reference.packageId
         currentPathIds = reference.nodePathIds
         searchQuery = ""
@@ -2395,22 +2471,35 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false },
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly,
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false },
                             label = { Text("All") }
                         )
                         FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
-                            selected = searchScope == "concepts" && !showStarredOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false },
+                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly,
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false },
                             label = { Text("Items") }
                         )
                         FilterChip(
                             selected = showStarredOnly,
-                            onClick = { showStarredOnly = !showStarredOnly; searchScope = "all" },
+                            onClick = {
+                                showStarredOnly = !showStarredOnly
+                                if (showStarredOnly) showRecentOnly = false
+                                searchScope = "all"
+                            },
                             label = { Text("★ Starred") }
+                        )
+                        FilterChip(
+                            selected = showRecentOnly,
+                            onClick = {
+                                showRecentOnly = !showRecentOnly
+                                if (showRecentOnly) showStarredOnly = false
+                                searchScope = "all"
+                            },
+                            label = { Text("Recently opened") }
                         )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
@@ -2423,6 +2512,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(searchResults) { result ->
                                 Card(modifier = Modifier.fillMaxWidth().clickable {
+                                    markItemOpened(result.itemId)
                                     selectedPkgId = result.pkg.id
                                     currentPathIds = if (result.itemId == result.pkg.id) {
                                         emptyList()
@@ -2454,6 +2544,51 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
+                } else if (showRecentOnly) {
+                    if (recentResults.isEmpty()) {
+                        Text(
+                            "Items you open will appear here.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(recentResults, key = { it.reference.id }) { result ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        openItemReference(result.reference)
+                                        showRecentOnly = false
+                                    }
+                                ) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                        Text(
+                                            result.reference.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            result.reference.breadcrumb,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(5.dp))
+                                        Text(
+                                            "Opened " + android.text.format.DateUtils.getRelativeTimeSpanString(
+                                                result.lastOpenedAt,
+                                                System.currentTimeMillis(),
+                                                android.text.format.DateUtils.MINUTE_IN_MILLIS
+                                            ).toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else if (showStarredOnly) {
                     if (starredResults.isEmpty()) {
                         Text(
@@ -2466,6 +2601,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             items(starredResults, key = { it.itemId }) { result ->
                                 Card(
                                     modifier = Modifier.fillMaxWidth().clickable {
+                                        markItemOpened(result.itemId)
                                         selectedPkgId = result.pkg.id
                                         currentPathIds = if (result.itemId == result.pkg.id) emptyList()
                                             else result.ancestorIds + result.itemId
@@ -2504,7 +2640,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                                .clickable { markItemOpened(pkg.id); selectedPkgId = pkg.id; currentPathIds = emptyList() }
                                                 .padding(vertical = 16.dp)
                                         ) {
                                             Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -3156,6 +3292,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 if (selectionMode) {
                                     selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
                                 } else {
+                                    markItemOpened(node.id)
                                     currentPathIds = currentPathIds + node.id
                                 }
                             },
