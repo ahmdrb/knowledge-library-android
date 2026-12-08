@@ -3606,7 +3606,48 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
                                 Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
                             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
-                            
+
+                            TextButton(
+                                enabled = selectedNodeIds.isNotEmpty(),
+                                onClick = {
+                                    val idsToArchive = selectedNodeIds.toSet()
+                                    var archivedCount = 0
+                                    fun archiveSelected(nodes: List<Node>) {
+                                        nodes.forEach { node ->
+                                            if (node.id in idsToArchive && !node.isArchived) {
+                                                node.isArchived = true
+                                                archivedCount++
+                                            }
+                                            archiveSelected(node.nodes)
+                                        }
+                                    }
+                                    packages.forEach { pkg ->
+                                        archiveSelected(pkg.nodes)
+                                    }
+                                    saveData(markAsEdited = false)
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                    scope.launch {
+                                        val result = snackbarHostState.showSnackbar(
+                                            "$archivedCount " + if (archivedCount == 1) "item archived" else "items archived",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            fun undoArchive(nodes: List<Node>) {
+                                                nodes.forEach { node ->
+                                                    if (node.id in idsToArchive) node.isArchived = false
+                                                    undoArchive(node.nodes)
+                                                }
+                                            }
+                                            packages.forEach { pkg -> undoArchive(pkg.nodes) }
+                                            saveData(markAsEdited = false)
+                                        }
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) { Text("Archive", fontSize = 13.sp) }
+
                             TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
                             
                             TextButton(onClick = {
