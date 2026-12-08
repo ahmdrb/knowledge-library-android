@@ -703,6 +703,132 @@ fun parseMarkdownTables(text: String): List<MarkdownTableBlock> {
     return tables
 }
 
+fun buildReadableProse(
+    content: String,
+    linkedContent: AnnotatedString,
+    start: Int,
+    end: Int
+): AnnotatedString = buildAnnotatedString {
+    val inlineMath = parseInlineMathBlocks(content, start, end)
+    var cursor = start
+    inlineMath.forEach { formula ->
+        if (formula.start > cursor) append(linkedContent.subSequence(cursor, formula.start))
+        append(toReadableMath(formula.formula))
+        cursor = formula.end
+    }
+    if (cursor < end) append(linkedContent.subSequence(cursor, end))
+}
+
+@Composable
+fun RichContentRenderer(
+    content: String,
+    links: List<ContentLink>,
+    formats: List<ContentFormatRange>,
+    onOpenItem: (String) -> Unit
+) {
+    val linkedContent = buildLinkedContent(content, links, formats)
+    val tables = parseMarkdownTables(content)
+    val mathBlocks = parseDisplayMathBlocks(content)
+    val displayBlocks = (
+        tables.map { RichDisplayBlock(it.start, it.end, tableRows = it.rows) } +
+            mathBlocks.map { RichDisplayBlock(it.start, it.end, formula = it.formula) }
+    ).sortedBy { it.start }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var contentCursor = 0
+
+        displayBlocks.forEach { block ->
+            if (block.start > contentCursor) {
+                val segment = buildReadableProse(content, linkedContent, contentCursor, block.start)
+                ClickableText(
+                    text = segment,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        lineHeight = 25.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    onClick = { offset ->
+                        segment.getStringAnnotations("linked-item", offset, offset)
+                            .firstOrNull()?.let { annotation -> onOpenItem(annotation.item) }
+                    }
+                )
+            }
+
+            if (block.tableRows != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp)
+                ) {
+                    val columnCount = (block.tableRows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
+                    block.tableRows.forEachIndexed { rowIndex, row ->
+                        Row {
+                            repeat(columnCount) { columnIndex ->
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(min = 112.dp)
+                                        .weight(1f)
+                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                        .background(
+                                            if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        row.getOrElse(columnIndex) { "" },
+                                        style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
+                                        else MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (block.formula != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 10.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        toReadableMath(block.formula),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            contentCursor = block.end
+        }
+
+        if (contentCursor < content.length) {
+            val segment = buildReadableProse(content, linkedContent, contentCursor, content.length)
+            ClickableText(
+                text = segment,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    lineHeight = 25.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                onClick = { offset ->
+                    segment.getStringAnnotations("linked-item", offset, offset)
+                        .firstOrNull()?.let { annotation -> onOpenItem(annotation.item) }
+                }
+            )
+        }
+    }
+}
+
+
 data class ContentFormatRange(
     val start: Int,
     val end: Int,
@@ -2027,127 +2153,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        val linkedContent = buildLinkedContent(pageContentDraft, pageContentLinks, pageContentFormatsDraft)
-                                        val tables = parseMarkdownTables(pageContentDraft)
-                                        val mathBlocks = parseDisplayMathBlocks(pageContentDraft)
-                                        val displayBlocks = (
-                                            tables.map { RichDisplayBlock(it.start, it.end, tableRows = it.rows) } +
-                                                mathBlocks.map { RichDisplayBlock(it.start, it.end, formula = it.formula) }
-                                        ).sortedBy { it.start }
-                                        var contentCursor = 0
-
-                                        @Composable
-                                        fun renderProse(start: Int, end: Int) {
-                                            if (end <= start) return
-                                            val inlineMath = parseInlineMathBlocks(pageContentDraft, start, end)
-                                            var segmentCursor = start
-                                            inlineMath.forEach { formula ->
-                                                if (formula.start > segmentCursor) {
-                                                    val segment = linkedContent.subSequence(segmentCursor, formula.start)
-                                                    ClickableText(
-                                                        text = segment,
-                                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                                            lineHeight = 25.sp,
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        ),
-                                                        onClick = { offset ->
-                                                            segment.getStringAnnotations("linked-item", offset, offset)
-                                                                .firstOrNull()?.let { annotation ->
-                                                                    itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
-                                                                }
-                                                        }
-                                                    )
-                                                }
-                                                Text(
-                                                    toReadableMath(formula.formula),
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                                                        fontWeight = FontWeight.Medium
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                segmentCursor = formula.end
+                                        RichContentRenderer(
+                                            content = pageContentDraft,
+                                            links = pageContentLinks,
+                                            formats = pageContentFormatsDraft,
+                                            onOpenItem = { targetId ->
+                                                itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
                                             }
-                                            if (segmentCursor < end) {
-                                                val segment = linkedContent.subSequence(segmentCursor, end)
-                                                ClickableText(
-                                                    text = segment,
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        lineHeight = 25.sp,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    ),
-                                                    onClick = { offset ->
-                                                        segment.getStringAnnotations("linked-item", offset, offset)
-                                                            .firstOrNull()?.let { annotation ->
-                                                                itemReferences.firstOrNull { it.id == annotation.item }?.let { openItemReference(it) }
-                                                            }
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        displayBlocks.forEach { block ->
-                                            if (block.start > contentCursor) renderProse(contentCursor, block.start)
-                                            if (block.tableRows != null) {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .horizontalScroll(rememberScrollState())
-                                                        .padding(vertical = 8.dp)
-                                                ) {
-                                                    val columnCount = (block.tableRows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
-                                                    block.tableRows.forEachIndexed { rowIndex, row ->
-                                                        Row {
-                                                            repeat(columnCount) { columnIndex ->
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .widthIn(min = 112.dp)
-                                                                        .weight(1f)
-                                                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                                                                        .background(
-                                                                            if (rowIndex == 0) MaterialTheme.colorScheme.surfaceVariant
-                                                                            else MaterialTheme.colorScheme.surface
-                                                                        )
-                                                                        .padding(horizontal = 10.dp, vertical = 9.dp)
-                                                                ) {
-                                                                    Text(
-                                                                        row.getOrElse(columnIndex) { "" },
-                                                                        style = if (rowIndex == 0) MaterialTheme.typography.labelLarge
-                                                                        else MaterialTheme.typography.bodyMedium,
-                                                                        fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                                                        color = MaterialTheme.colorScheme.onSurface
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            } else if (block.formula != null) {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .horizontalScroll(rememberScrollState())
-                                                        .padding(vertical = 10.dp)
-                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                                                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                                                    horizontalArrangement = Arrangement.Center,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        toReadableMath(block.formula),
-                                                        style = MaterialTheme.typography.titleLarge.copy(
-                                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif
-                                                        ),
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                }
-                                            }
-                                            contentCursor = block.end
-                                        }
-                                        if (contentCursor < pageContentDraft.length) {
-                                            renderProse(contentCursor, pageContentDraft.length)
-                                        }
+                                        )
                                         }
                                     }
                                 }
