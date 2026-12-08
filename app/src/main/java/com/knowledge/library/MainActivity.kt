@@ -3140,7 +3140,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     contentFormats = copiedNode.contentFormats,
                                     contentImages = copiedNode.contentImages,
                                     contentFiles = copiedNode.contentFiles,
-                                    tags = copiedNode.tags
+                                    tags = copiedNode.tags,
+                                    isArchived = copiedNode.isArchived
                                 )
                             }
                             val includedIds = mutableSetOf(exportItem.id)
@@ -3293,13 +3294,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null,
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly,
                             onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
                             label = { Text("All") }
                         )
-                        FilterChip(selected = searchFilterPkgId != null, onClick = { selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
-                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
+                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && !showArchivedOnly,
                             onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false },
                             label = { Text("Items") }
                         )
