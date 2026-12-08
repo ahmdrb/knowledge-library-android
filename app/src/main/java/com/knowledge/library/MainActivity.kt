@@ -2224,6 +2224,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             node.id = UUID.randomUUID().toString()
             node.isMarked = false
             node.isArchived = false
+            node.isDeleted = false
+            node.deletedAt = 0L
             node.lastOpenedAt = 0L
             node.lastEditedAt = 0L
             node.subtitle = ""
@@ -2238,6 +2240,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         templatePackage.id = UUID.randomUUID().toString()
         templatePackage.isMarked = false
         templatePackage.isArchived = false
+        templatePackage.isDeleted = false
+        templatePackage.deletedAt = 0L
         templatePackage.lastOpenedAt = 0L
         templatePackage.lastEditedAt = 0L
         templatePackage.subtitle = ""
@@ -2280,6 +2284,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             created.title = cleanTitle
             created.isMarked = false
             created.isArchived = false
+            created.isDeleted = false
+            created.deletedAt = 0L
             created.lastOpenedAt = 0L
             created.lastEditedAt = now
             created.subtitle = ""
@@ -2293,6 +2299,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 node.id = UUID.randomUUID().toString()
                 node.isMarked = false
                 node.isArchived = false
+                node.isDeleted = false
+                node.deletedAt = 0L
                 node.lastOpenedAt = 0L
                 node.lastEditedAt = 0L
                 node.subtitle = ""
@@ -3280,7 +3288,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     contentImages = copiedNode.contentImages,
                                     contentFiles = copiedNode.contentFiles,
                                     tags = copiedNode.tags,
-                                    isArchived = copiedNode.isArchived
+                                    isArchived = copiedNode.isArchived,
+                                    isDeleted = copiedNode.isDeleted,
+                                    deletedAt = copiedNode.deletedAt
                                 )
                             }
                             val includedIds = mutableSetOf(exportItem.id)
@@ -3311,16 +3321,40 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             exportItemLauncher.launch("$safeName.knowledge-item.zip")
                         }) { Text("Export") }
                         val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
-                        TextButton(onClick = {
-                            val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                            val archived = !currentItemArchived
-                            setItemArchived(itemId, archived)
-                            selectedPkgId = null
-                            currentPathIds = emptyList()
-                            selectionMode = false
-                            selectedNodeIds = emptySet()
-                            Toast.makeText(context, if (archived) "Item archived" else "Item restored", Toast.LENGTH_SHORT).show()
-                        }) { Text(if (currentItemArchived) "Restore" else "Archive") }
+                        val currentItemDeleted = currentPath.lastOrNull()?.isDeleted ?: selectedPkg.isDeleted
+                        if (currentItemDeleted) {
+                            TextButton(onClick = {
+                                val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
+                                setItemDeleted(itemId, false)
+                                selectedPkgId = null
+                                currentPathIds = emptyList()
+                                showTrashOnly = true
+                                Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
+                            }) { Text("Restore") }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
+                                    setItemDeleted(itemId, true)
+                                    selectedPkgId = null
+                                    currentPathIds = emptyList()
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                    Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            ) { Text("Delete") }
+                            TextButton(onClick = {
+                                val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
+                                val archived = !currentItemArchived
+                                setItemArchived(itemId, archived)
+                                selectedPkgId = null
+                                currentPathIds = emptyList()
+                                selectionMode = false
+                                selectedNodeIds = emptySet()
+                                Toast.makeText(context, if (archived) "Item archived" else "Item restored", Toast.LENGTH_SHORT).show()
+                            }) { Text(if (currentItemArchived) "Restore" else "Archive") }
+                        }
                         TextButton(onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
                         TextButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
                             Text("Home", fontWeight = FontWeight.Bold)
@@ -3353,10 +3387,36 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             TextButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
                             
                             TextButton(onClick = {
-                                val backup = deepCopyPackages(packages); val count = selectedNodeIds.size
-                                fun del(nodes: MutableList<Node>) { nodes.removeAll { selectedNodeIds.contains(it.id) }; nodes.forEach { del(it.nodes) } }
-                                packages.forEach { del(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
-                                scope.launch { if (snackbarHostState.showSnackbar("$count deleted", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) { packages = backup; saveData() } }
+                                val idsToDelete = selectedNodeIds.toSet()
+                                val count = idsToDelete.size
+                                fun markDeleted(nodes: List<Node>) {
+                                    nodes.forEach { node ->
+                                        if (idsToDelete.contains(node.id)) {
+                                            node.isDeleted = true
+                                            node.deletedAt = System.currentTimeMillis()
+                                        }
+                                        markDeleted(node.nodes)
+                                    }
+                                }
+                                packages.forEach { pkg -> markDeleted(pkg.nodes) }
+                                saveData(markAsEdited = false)
+                                selectionMode = false
+                                selectedNodeIds = emptySet()
+                                scope.launch {
+                                    if (snackbarHostState.showSnackbar("$count moved to Trash", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                                        fun restore(nodes: List<Node>) {
+                                            nodes.forEach { node ->
+                                                if (idsToDelete.contains(node.id)) {
+                                                    node.isDeleted = false
+                                                    node.deletedAt = 0L
+                                                }
+                                                restore(node.nodes)
+                                            }
+                                        }
+                                        packages.forEach { pkg -> restore(pkg.nodes) }
+                                        saveData(markAsEdited = false)
+                                    }
+                                }
                             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                             TextButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
                         }
