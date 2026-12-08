@@ -734,6 +734,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
     var showRelationshipDialog by remember { mutableStateOf(false) }
+    var showContentLinkPicker by remember { mutableStateOf(false) }
+    var pendingContentLinkItemId by remember { mutableStateOf<String?>(null) }
+    var pendingContentLinkPhrase by remember { mutableStateOf("") }
+    var pendingContentLinkOccurrence by remember { mutableStateOf(0) }
+    var contentLinkSearch by remember { mutableStateOf("") }
     var editingRelationshipId by remember { mutableStateOf<String?>(null) }
     var relationshipTargetSearch by remember { mutableStateOf("") }
     var relationshipTargetId by remember { mutableStateOf<String?>(null) }
@@ -1030,6 +1035,34 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         searchQuery = ""
         selectionMode = false
         selectedNodeIds = emptySet()
+    }
+
+    fun savePendingContentLink(targetItemId: String) {
+        val sourceItemId = pendingContentLinkItemId ?: return
+        val phrase = pendingContentLinkPhrase
+        if (sourceItemId == targetItemId || phrase.isBlank()) return
+        val newLink = ContentLink(
+            phrase = phrase,
+            targetItemId = targetItemId,
+            occurrence = pendingContentLinkOccurrence
+        )
+        val root = packages.firstOrNull { it.id == sourceItemId }
+        if (root != null) {
+            root.contentLinks = (root.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        } else {
+            val owner = packages.firstOrNull { findNode(it.nodes, sourceItemId) != null } ?: return
+            val node = findNode(owner.nodes, sourceItemId) ?: return
+            node.contentLinks = (node.contentLinks.filterNot {
+                it.phrase == phrase && it.occurrence == newLink.occurrence
+            } + newLink).toMutableList()
+        }
+        saveData()
+        showContentLinkPicker = false
+        pendingContentLinkItemId = null
+        pendingContentLinkPhrase = ""
+        contentLinkSearch = ""
     }
 
     fun openRelationshipEditor(existing: ItemRelationship? = null, currentItemId: String) {
