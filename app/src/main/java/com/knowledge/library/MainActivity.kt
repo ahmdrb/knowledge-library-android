@@ -1308,6 +1308,11 @@ data class UpdatedItemResult(
     val lastEditedAt: Long
 )
 
+data class BacklinkResult(
+    val reference: ItemReference,
+    val phrases: List<String>
+)
+
 data class RecentItemResult(
     val reference: ItemReference,
     val lastOpenedAt: Long
@@ -3325,6 +3330,78 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
 
                             val currentItemId = pageNode?.id ?: selectedPkg!!.id
+                            val backlinkResults = itemReferences.mapNotNull { sourceReference ->
+                                if (sourceReference.id == currentItemId) return@mapNotNull null
+                                val sourceLinks = if (sourceReference.id == sourceReference.packageId) {
+                                    packages.firstOrNull { it.id == sourceReference.packageId }?.contentLinks.orEmpty()
+                                } else {
+                                    val sourcePackage = packages.firstOrNull { it.id == sourceReference.packageId }
+                                    sourcePackage?.let { findNode(it.nodes, sourceReference.id)?.contentLinks }.orEmpty()
+                                }
+                                val phrases = sourceLinks
+                                    .filter { it.targetItemId == currentItemId }
+                                    .map { it.phrase }
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                if (phrases.isEmpty()) null else BacklinkResult(sourceReference, phrases)
+                            }
+                            if (backlinkResults.isNotEmpty()) {
+                                Spacer(Modifier.height(24.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "Referenced by",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        backlinkResults.size.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                backlinkResults.forEach { backlink ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { openItemReference(backlink.reference) }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                backlink.reference.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                backlink.reference.breadcrumb,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                "Linked from: " + backlink.phrases.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text("›", color = MaterialTheme.colorScheme.outline, fontSize = 22.sp)
+                                    }
+                                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                                }
+                            }
+
                             val pageRelationships = relationships.filter {
                                 it.sourceItemId == currentItemId || it.targetItemId == currentItemId
                             }
