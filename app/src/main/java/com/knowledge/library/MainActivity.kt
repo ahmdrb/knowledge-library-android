@@ -1277,10 +1277,12 @@ data class Workspace(
 }
 
 data class SearchResult(
-    val node: Node,
+    val itemId: String,
+    val title: String,
     val pkg: LibraryPackage,
     val ancestorIds: List<String>,
-    val pathNames: List<String>
+    val pathNames: List<String>,
+    val matchingAttachments: List<String> = emptyList()
 )
 
 class MainActivity : ComponentActivity() {
@@ -1431,21 +1433,86 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
+
+            fun matchingAttachmentNames(
+                images: List<ContentImage>,
+                files: List<ContentFile>
+            ): List<String> {
+                val matches = mutableListOf<String>()
+                images.forEach { image ->
+                    if (image.displayName.contains(searchQuery, ignoreCase = true) ||
+                        image.mimeType.contains(searchQuery, ignoreCase = true)
+                    ) {
+                        matches.add("Image: " + image.displayName)
+                    }
+                }
+                files.forEach { file ->
+                    if (file.displayName.contains(searchQuery, ignoreCase = true) ||
+                        file.mimeType.contains(searchQuery, ignoreCase = true)
+                    ) {
+                        matches.add("File: " + file.displayName)
+                    }
+                }
+                return matches
+            }
+
+            fun itemMatches(
+                title: String,
+                subtitle: String,
+                content: String,
+                fields: Map<String, String>,
+                attachmentNames: List<String>
+            ): Boolean {
+                return title.contains(searchQuery, ignoreCase = true) ||
+                    subtitle.contains(searchQuery, ignoreCase = true) ||
+                    content.contains(searchQuery, ignoreCase = true) ||
+                    fields.any { (key, value) ->
+                        key.contains(searchQuery, ignoreCase = true) ||
+                            value.contains(searchQuery, ignoreCase = true)
+                    } || attachmentNames.isNotEmpty()
+            }
+
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
-                    val matches = node.title.contains(searchQuery, ignoreCase = true) ||
-                        node.subtitle.contains(searchQuery, ignoreCase = true) ||
-                        node.content.contains(searchQuery, ignoreCase = true) ||
-                        node.customFields.any { (key, value) ->
-                            key.contains(searchQuery, ignoreCase = true) || value.contains(searchQuery, ignoreCase = true)
-                        }
-                    if (matches) results.add(SearchResult(node, pkg, ancestors, pathNames))
+                    val matchingAttachments = matchingAttachmentNames(node.contentImages, node.contentFiles)
+                    if (itemMatches(node.title, node.subtitle, node.content, node.customFields, matchingAttachments)) {
+                        results.add(
+                            SearchResult(
+                                itemId = node.id,
+                                title = node.title,
+                                pkg = pkg,
+                                ancestorIds = ancestors,
+                                pathNames = pathNames,
+                                matchingAttachments = matchingAttachments
+                            )
+                        )
+                    }
                     traverse(node.nodes, pkg, ancestors + node.id, pathNames + node.title)
                 }
             }
-            if (searchScope == "concepts") packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
-            else if (searchFilterPkgId != null) packages.find { it.id == searchFilterPkgId }?.let { traverse(it.nodes, it, emptyList(), listOf(it.title)) }
-            else packages.forEach { pkg -> traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title)) }
+
+            val packagesToSearch = if (searchFilterPkgId != null) {
+                packages.filter { it.id == searchFilterPkgId }
+            } else {
+                packages
+            }
+
+            packagesToSearch.forEach { pkg ->
+                val rootAttachments = matchingAttachmentNames(pkg.contentImages, pkg.contentFiles)
+                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, rootAttachments)) {
+                    results.add(
+                        SearchResult(
+                            itemId = pkg.id,
+                            title = pkg.title,
+                            pkg = pkg,
+                            ancestorIds = emptyList(),
+                            pathNames = listOf(pkg.title),
+                            matchingAttachments = rootAttachments
+                        )
+                    )
+                }
+                traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title))
+            }
             results
         }
     }
@@ -2297,10 +2364,33 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     else {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(searchResults) { result ->
-                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedPkgId = result.pkg.id; currentPathIds = result.ancestorIds + result.node.id; searchQuery = "" }) {
+                                Card(modifier = Modifier.fillMaxWidth().clickable {
+                                    selectedPkgId = result.pkg.id
+                                    currentPathIds = if (result.itemId == result.pkg.id) {
+                                        emptyList()
+                                    } else {
+                                        result.ancestorIds + result.itemId
+                                    }
+                                    searchQuery = ""
+                                }) {
                                     Column(modifier = Modifier.padding(16.dp)) {
-                                        HighlightText(result.node.title, searchQuery, MaterialTheme.typography.titleMedium); Spacer(Modifier.height(4.dp))
-                                        Text(result.pathNames.joinToString(" > "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                        HighlightText(result.title, searchQuery, MaterialTheme.typography.titleMedium)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            result.pathNames.joinToString(" > "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        result.matchingAttachments.forEach { attachmentName ->
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                attachmentName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }
