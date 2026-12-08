@@ -1079,7 +1079,8 @@ data class Node(
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
     var contentImages: MutableList<ContentImage> = mutableListOf(),
-    var contentFiles: MutableList<ContentFile> = mutableListOf()
+    var contentFiles: MutableList<ContentFile> = mutableListOf(),
+    var tags: MutableList<String> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1102,9 +1103,12 @@ data class Node(
         contentImages.forEach { images.put(it.toJson()) }
         val files = JSONArray()
         contentFiles.forEach { files.put(it.toJson()) }
+        val tagsArray = JSONArray()
+        tags.forEach { tagsArray.put(it) }
         return obj.put("nodes", arr).put("customFields", fields)
             .put("contentLinks", links).put("contentFormats", formats)
             .put("contentImages", images).put("contentFiles", files)
+            .put("tags", tagsArray)
     }
 
     companion object {
@@ -1135,6 +1139,10 @@ data class Node(
             val contentFiles = (0 until fileArray.length()).mapNotNull { index ->
                 runCatching { ContentFile.fromJson(fileArray.getJSONObject(index)) }.getOrNull()
             }.filter { it.fileName.isNotBlank() }.toMutableList()
+            val tagArray = obj.optJSONArray("tags") ?: JSONArray()
+            val tags = (0 until tagArray.length()).map { index ->
+                tagArray.optString(index).trim().removePrefix("#").trim()
+            }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toMutableList()
             return Node(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled"),
@@ -1148,7 +1156,8 @@ data class Node(
                 contentLinks = contentLinks,
                 contentFormats = contentFormats,
                 contentImages = contentImages,
-                contentFiles = contentFiles
+                contentFiles = contentFiles,
+                tags = tags
             )
         }
     }
@@ -1167,7 +1176,8 @@ data class LibraryPackage(
     var contentLinks: MutableList<ContentLink> = mutableListOf(),
     var contentFormats: MutableList<ContentFormatRange> = mutableListOf(),
     var contentImages: MutableList<ContentImage> = mutableListOf(),
-    var contentFiles: MutableList<ContentFile> = mutableListOf()
+    var contentFiles: MutableList<ContentFile> = mutableListOf(),
+    var tags: MutableList<String> = mutableListOf()
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -1190,9 +1200,12 @@ data class LibraryPackage(
         contentImages.forEach { images.put(it.toJson()) }
         val files = JSONArray()
         contentFiles.forEach { files.put(it.toJson()) }
+        val tagsArray = JSONArray()
+        tags.forEach { tagsArray.put(it) }
         return obj.put("nodes", arr).put("customFields", fields)
             .put("contentLinks", links).put("contentFormats", formats)
             .put("contentImages", images).put("contentFiles", files)
+            .put("tags", tagsArray)
     }
 
     companion object {
@@ -1223,6 +1236,10 @@ data class LibraryPackage(
             val contentFiles = (0 until fileArray.length()).mapNotNull { index ->
                 runCatching { ContentFile.fromJson(fileArray.getJSONObject(index)) }.getOrNull()
             }.filter { it.fileName.isNotBlank() }.toMutableList()
+            val tagArray = obj.optJSONArray("tags") ?: JSONArray()
+            val tags = (0 until tagArray.length()).map { index ->
+                tagArray.optString(index).trim().removePrefix("#").trim()
+            }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toMutableList()
             return LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
@@ -1236,7 +1253,8 @@ data class LibraryPackage(
                 contentLinks = contentLinks,
                 contentFormats = contentFormats,
                 contentImages = contentImages,
-                contentFiles = contentFiles
+                contentFiles = contentFiles,
+                tags = tags
             )
         }
     }
@@ -1443,6 +1461,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showStarredOnly by remember { mutableStateOf(false) }
     var showRecentOnly by remember { mutableStateOf(false) }
     var showRecentlyEditedOnly by remember { mutableStateOf(false) }
+    var selectedTagFilter by remember { mutableStateOf<String?>(null) }
+    var showTagBrowserDialog by remember { mutableStateOf(false) }
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
@@ -1575,6 +1595,75 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         results
     }
 
+    val tagCounts = remember(packages) {
+        val counts = linkedMapOf<String, Int>()
+        fun countTags(itemTags: List<String>) {
+            itemTags.map { it.trim().removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .forEach { tag ->
+                    val canonical = counts.keys.firstOrNull { it.equals(tag, ignoreCase = true) } ?: tag
+                    counts[canonical] = (counts[canonical] ?: 0) + 1
+                }
+        }
+        packages.forEach { pkg ->
+            countTags(pkg.tags)
+            fun traverse(nodes: List<Node>) {
+                nodes.forEach { node ->
+                    countTags(node.tags)
+                    traverse(node.nodes)
+                }
+            }
+            traverse(pkg.nodes)
+        }
+        counts.entries.sortedBy { it.key.lowercase() }.map { it.key to it.value }
+    }
+
+    val taggedResults = remember(packages, selectedTagFilter) {
+        val selectedTag = selectedTagFilter
+        if (selectedTag.isNullOrBlank()) emptyList()
+        else {
+            val results = mutableListOf<SearchResult>()
+            packages.forEach { pkg ->
+                if (pkg.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
+                    results.add(
+                        SearchResult(
+                            itemId = pkg.id,
+                            title = pkg.title,
+                            pkg = pkg,
+                            ancestorIds = emptyList(),
+                            pathNames = listOf(pkg.title),
+                            isStarred = pkg.isMarked,
+                            lastOpenedAt = pkg.lastOpenedAt,
+                            lastEditedAt = pkg.lastEditedAt
+                        )
+                    )
+                }
+                fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
+                    nodes.forEach { node ->
+                        if (node.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
+                            results.add(
+                                SearchResult(
+                                    itemId = node.id,
+                                    title = node.title,
+                                    pkg = pkg,
+                                    ancestorIds = ancestors,
+                                    pathNames = parentNames,
+                                    isStarred = node.isMarked,
+                                    lastOpenedAt = node.lastOpenedAt,
+                                    lastEditedAt = node.lastEditedAt
+                                )
+                            )
+                        }
+                        traverse(node.nodes, ancestors + node.id, parentNames + node.title)
+                    }
+                }
+                traverse(pkg.nodes, emptyList(), listOf(pkg.title))
+            }
+            results
+        }
+    }
+
     val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
@@ -1607,6 +1696,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 subtitle: String,
                 content: String,
                 fields: Map<String, String>,
+                tags: List<String>,
                 attachmentNames: List<String>
             ): Boolean {
                 return title.contains(searchQuery, ignoreCase = true) ||
@@ -1615,13 +1705,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     fields.any { (key, value) ->
                         key.contains(searchQuery, ignoreCase = true) ||
                             value.contains(searchQuery, ignoreCase = true)
-                    } || attachmentNames.isNotEmpty()
+                    } || tags.any { it.contains(searchQuery, ignoreCase = true) } || attachmentNames.isNotEmpty()
             }
 
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
                     val matchingAttachments = matchingAttachmentNames(node.contentImages, node.contentFiles)
-                    if (itemMatches(node.title, node.subtitle, node.content, node.customFields, matchingAttachments)) {
+                    if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags, matchingAttachments)) {
                         results.add(
                             SearchResult(
                                 itemId = node.id,
@@ -1648,7 +1738,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
             packagesToSearch.forEach { pkg ->
                 val rootAttachments = matchingAttachmentNames(pkg.contentImages, pkg.contentFiles)
-                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, rootAttachments)) {
+                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags, rootAttachments)) {
                     results.add(
                         SearchResult(
                             itemId = pkg.id,
@@ -1692,7 +1782,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         contentLinks = node.contentLinks.toMutableList(),
         contentFormats = node.contentFormats.toMutableList(),
         contentImages = node.contentImages.toMutableList(),
-        contentFiles = node.contentFiles.toMutableList()
+        contentFiles = node.contentFiles.toMutableList(),
+        tags = node.tags.toMutableList()
     )
     fun deepCopyPackages(pkgs: List<LibraryPackage>): List<LibraryPackage> = pkgs.map { pkg ->
         LibraryPackage(
@@ -1706,6 +1797,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             contentFormats = pkg.contentFormats.toMutableList(),
             contentImages = pkg.contentImages.toMutableList(),
             contentFiles = pkg.contentFiles.toMutableList(),
+            tags = pkg.tags.toMutableList(),
             isMarked = pkg.isMarked,
             lastOpenedAt = pkg.lastOpenedAt,
             lastEditedAt = pkg.lastEditedAt
@@ -2010,6 +2102,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 contentFormats = node.contentFormats,
                 contentImages = node.contentImages,
                 contentFiles = node.contentFiles,
+                tags = node.tags,
                 isMarked = node.isMarked,
                 lastOpenedAt = node.lastOpenedAt,
                 lastEditedAt = node.lastEditedAt
@@ -2134,7 +2227,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     contentLinks = duplicate.contentLinks,
                     contentFormats = duplicate.contentFormats,
                     contentImages = duplicate.contentImages,
-                    contentFiles = duplicate.contentFiles
+                    contentFiles = duplicate.contentFiles,
+                    tags = duplicate.tags
                 )
                 val siblings = if (currentPath.size <= 1) {
                     owner.nodes
@@ -2768,7 +2862,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     contentLinks = copiedNode.contentLinks,
                                     contentFormats = copiedNode.contentFormats,
                                     contentImages = copiedNode.contentImages,
-                                    contentFiles = copiedNode.contentFiles
+                                    contentFiles = copiedNode.contentFiles,
+                                    tags = copiedNode.tags
                                 )
                             }
                             val includedIds = mutableSetOf(exportItem.id)
@@ -2904,25 +2999,26 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 
                 Spacer(Modifier.height(16.dp))
-                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it; if (it.isNotBlank()) selectedTagFilter = null }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
                 
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                         FilterChip(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false },
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null,
+                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null },
                             label = { Text("All") }
                         )
-                        FilterChip(selected = searchFilterPkgId != null, onClick = { filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FilterChip(selected = searchFilterPkgId != null, onClick = { selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FilterChip(
                             selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false },
+                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null },
                             label = { Text("Items") }
                         )
                         FilterChip(
                             selected = showStarredOnly,
                             onClick = {
+                                selectedTagFilter = null
                                 showStarredOnly = !showStarredOnly
                                 if (showStarredOnly) {
                                     showRecentOnly = false
@@ -2935,6 +3031,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         FilterChip(
                             selected = showRecentOnly,
                             onClick = {
+                                selectedTagFilter = null
                                 showRecentOnly = !showRecentOnly
                                 if (showRecentOnly) {
                                     showStarredOnly = false
@@ -2947,6 +3044,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         FilterChip(
                             selected = showRecentlyEditedOnly,
                             onClick = {
+                                selectedTagFilter = null
                                 showRecentlyEditedOnly = !showRecentlyEditedOnly
                                 if (showRecentlyEditedOnly) {
                                     showStarredOnly = false
@@ -2955,6 +3053,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 searchScope = "all"
                             },
                             label = { Text("Recently edited") }
+                        )
+                        FilterChip(
+                            selected = selectedTagFilter != null,
+                            onClick = { showTagBrowserDialog = true },
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(selectedTagFilter?.let { "#$it" } ?: "Tags")
+                                    if (selectedTagFilter != null) {
+                                        Text(" ✕", modifier = Modifier.clickable { selectedTagFilter = null })
+                                    }
+                                }
+                            }
                         )
                     }
                     Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
@@ -2994,6 +3104,46 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (selectedTagFilter != null) {
+                    if (taggedResults.isEmpty()) {
+                        Text(
+                            "No items currently use #$selectedTagFilter.",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                Text(
+                                    "Items tagged #$selectedTagFilter",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            }
+                            items(taggedResults, key = { it.itemId }) { result ->
+                                Card(modifier = Modifier.fillMaxWidth().clickable {
+                                    markItemOpened(result.itemId)
+                                    selectedPkgId = result.pkg.id
+                                    currentPathIds = if (result.itemId == result.pkg.id) emptyList()
+                                        else result.ancestorIds + result.itemId
+                                    selectedTagFilter = null
+                                }) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            result.pathNames.joinToString(" > "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -3232,6 +3382,32 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
                 }
                 var pageFieldsDraft by remember(pageKey) { mutableStateOf(pageFields.entries.map { it.key to it.value }) }
+                var pageTagsDraft by remember(pageKey) {
+                    mutableStateOf((pageNode?.tags ?: selectedPkg!!.tags).toList())
+                }
+                var pageTagInput by remember(pageKey) { mutableStateOf("") }
+
+                fun persistPageTags(updatedTags: List<String>) {
+                    val normalized = updatedTags.map {
+                        it.trim().removePrefix("#").trim().replace(Regex("\\s+"), " ").take(40)
+                    }.filter { it.isNotBlank() }
+                        .distinctBy { it.lowercase() }
+                        .take(30)
+                    pageTagsDraft = normalized
+                    if (pageNode != null) pageNode.tags = normalized.toMutableList()
+                    else selectedPkg!!.tags = normalized.toMutableList()
+                    saveData()
+                }
+
+                fun addPageTag() {
+                    val candidate = pageTagInput.trim().removePrefix("#").trim()
+                        .replace(Regex("\\s+"), " ").take(40)
+                    if (candidate.isNotBlank() && pageTagsDraft.none { it.equals(candidate, ignoreCase = true) }) {
+                        if (pageTagsDraft.size < 30) persistPageTags(pageTagsDraft + candidate)
+                        else Toast.makeText(context, "An item can have up to 30 tags.", Toast.LENGTH_SHORT).show()
+                    }
+                    pageTagInput = ""
+                }
 
                 fun persistPageContentFormats() {
                     if (pageNode != null) pageNode.contentFormats = pageContentFormatsDraft.toMutableList()
@@ -3443,6 +3619,76 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+
+                            if (isEditMode || pageTagsDraft.isNotEmpty()) {
+                                Spacer(Modifier.height(16.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Tags",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (pageTagsDraft.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            pageTagsDraft.forEach { tag ->
+                                                FilterChip(
+                                                    selected = false,
+                                                    onClick = {
+                                                        if (isEditMode) {
+                                                            persistPageTags(pageTagsDraft.filterNot { it.equals(tag, ignoreCase = true) })
+                                                        } else {
+                                                            selectedTagFilter = tag
+                                                            selectedPkgId = null
+                                                            currentPathIds = emptyList()
+                                                            searchQuery = ""
+                                                            searchFilterPkgId = null
+                                                            showStarredOnly = false
+                                                            showRecentOnly = false
+                                                            showRecentlyEditedOnly = false
+                                                        }
+                                                    },
+                                                    label = { Text("#$tag") }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (isEditMode) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedTextField(
+                                                value = pageTagInput,
+                                                onValueChange = { pageTagInput = it.take(40) },
+                                                label = { Text("Add a tag") },
+                                                placeholder = { Text("e.g. physics") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                enabled = pageTagInput.isNotBlank(),
+                                                onClick = { addPageTag() }
+                                            ) { Text("Add") }
+                                        }
+                                        Text(
+                                            "Tap a tag to remove it.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        Text(
+                                            "Tap a tag to find related items.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
 
@@ -4115,6 +4361,50 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 TextButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    if (showTagBrowserDialog) {
+        AlertDialog(
+            onDismissRequest = { showTagBrowserDialog = false },
+            title = { Text("Browse tags") },
+            text = {
+                if (tagCounts.isEmpty()) {
+                    Text(
+                        "No tags yet. Open any item in Edit Mode to add its first tag.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(tagCounts, key = { it.first.lowercase() }) { (tag, count) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("#$tag", modifier = Modifier.weight(1f))
+                                        Text(
+                                            count.toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    selectedTagFilter = tag
+                                    showTagBrowserDialog = false
+                                    searchQuery = ""
+                                    searchFilterPkgId = null
+                                    showStarredOnly = false
+                                    showRecentOnly = false
+                                    showRecentlyEditedOnly = false
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTagBrowserDialog = false }) { Text("Close") }
             }
         )
     }
