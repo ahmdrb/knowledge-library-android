@@ -625,11 +625,11 @@ fun toReadableMath(source: String): String {
 
     var result = source
     result = result.replace(Regex("""\\(?:dfrac|tfrac|frac)\{([^{}]*)\}\{([^{}]*)\}""")) {
-        "(\${it.groupValues[1]})⁄(\${it.groupValues[2]})"
+        "(" + it.groupValues[1] + ")⁄(" + it.groupValues[2] + ")"
     }
     result = result.replace(Regex("""\\sqrt(?:\[(\d+)\])?\{([^{}]*)\}""")) {
         val index = it.groupValues[1]
-        (if (index.isBlank()) "√" else "root[$index]") + "(\${it.groupValues[2]})"
+        (if (index.isBlank()) "√" else "root[$index]") + "(" + it.groupValues[2] + ")"
     }
     result = result.replace(Regex("""\\(?:text|mathrm|operatorname)\{([^{}]*)\}""")) { it.groupValues[1] }
     result = result.replace(Regex("""\\mathbb\{([A-Z])\}""")) {
@@ -646,6 +646,9 @@ fun toReadableMath(source: String): String {
         superscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
     }
     result = result.replace(Regex("""_([0-9])""")) {
+        subscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
+    }
+    result = result.replace(Regex("""_([ijnx])""")) {
         subscripts[it.groupValues[1][0]]?.toString() ?: it.groupValues[1]
     }
     result = result.replace(Regex("""\\([A-Za-z]+)""")) {
@@ -1762,8 +1765,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     val start = minOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
                     val end = maxOf(pageContentEditor.selection.start, pageContentEditor.selection.end)
                     val formula = if (inline) "x^2" else "\\frac{a}{b}"
-                    val snippet = if (inline) "\$" + formula + "\$" else "\$\$\n" + formula + "\n\$\$\n"
                     val oldText = pageContentEditor.text
+                    val prefix = if (!inline && start > 0 && oldText[start - 1] != '\n') "\n" else ""
+                    val snippet = if (inline) "\$" + formula + "\$" else prefix + "\$\$\n" + formula + "\n\$\$\n"
                     val updatedText = oldText.replaceRange(start, end, snippet)
                     val updatedFormats = adjustFormatRangesForTextChange(pageContentFormatsDraft, oldText, updatedText)
                     pageContentDraft = updatedText
@@ -1776,7 +1780,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         selectedPkg!!.contentFormats = updatedFormats.toMutableList()
                     }
                     saveData()
-                    val expressionStart = start + if (inline) 1 else 3
+                    val expressionStart = start + if (inline) 1 else prefix.length + 3
                     val expressionEnd = expressionStart + formula.length
                     pageContentEditor = TextFieldValue(
                         buildLinkedContent(updatedText, pageContentLinks, updatedFormats),
