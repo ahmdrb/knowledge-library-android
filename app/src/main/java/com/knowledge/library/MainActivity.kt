@@ -914,106 +914,6 @@ fun readZipEntryLimited(input: ZipInputStream, maxBytes: Int): ByteArray {
     return output.toByteArray()
 }
 
-@Composable
-fun AttachmentFileRow(
-    file: ContentFile,
-    onOpen: () -> Unit,
-    onRemove: (() -> Unit)? = null
-) {
-    val context = LocalContext.current
-    val extension = file.displayName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
-        ?.uppercase()?.take(5) ?: "FILE"
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(extension, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                file.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                android.text.format.Formatter.formatShortFileSize(context, file.sizeBytes),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        TextButton(onClick = onOpen, contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text("Open")
-        }
-        if (onRemove != null) {
-            TextButton(
-                onClick = onRemove,
-                contentPadding = PaddingValues(horizontal = 4.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) { Text("Remove") }
-        }
-    }
-}
-
-@Composable
-fun AttachmentImagePreview(image: ContentImage, file: File, onRemove: (() -> Unit)? = null) {
-    val bitmap = remember(file.absolutePath, file.lastModified()) {
-        if (!file.exists()) null else runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            var sample = 1
-            while (bounds.outWidth / sample > 1400 || bounds.outHeight / sample > 1400) sample *= 2
-            BitmapFactory.decodeFile(
-                file.absolutePath,
-                BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
-            )?.asImageBitmap()
-        }.getOrNull()
-    }
-
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = image.displayName,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(RoundedCornerShape(2.dp)),
-                contentScale = ContentScale.Fit
-            )
-        } else {
-            Text(
-                "Image unavailable: " + image.displayName,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                image.displayName,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove") }
-        }
-    }
-}
-
 data class ContentFormatRange(
     val start: Int,
     val end: Int,
@@ -1409,7 +1309,6 @@ data class SearchResult(
     val pkg: LibraryPackage,
     val ancestorIds: List<String>,
     val pathNames: List<String>,
-    val matchingAttachments: List<String> = emptyList(),
     val isStarred: Boolean = false,
     val lastOpenedAt: Long = 0L,
     val lastEditedAt: Long = 0L
@@ -1494,10 +1393,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var showDeleteWorkspaceDialog by remember { mutableStateOf(false) }
     var deleteWorkspaceConfirmation by remember { mutableStateOf("") }
     var isEditMode by remember { mutableStateOf(false) }
-    var pendingImageTargetId by remember { mutableStateOf<String?>(null) }
-    var pendingImagePackageId by remember { mutableStateOf<String?>(null) }
-    var pendingDocumentTargetId by remember { mutableStateOf<String?>(null) }
-    var pendingDocumentPackageId by remember { mutableStateOf<String?>(null) }
 
     var packages by remember { mutableStateOf<List<LibraryPackage>>(emptyList()) }
     var relationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
@@ -1879,35 +1774,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         else {
             val results = mutableListOf<SearchResult>()
 
-            fun matchingAttachmentNames(
-                images: List<ContentImage>,
-                files: List<ContentFile>
-            ): List<String> {
-                val matches = mutableListOf<String>()
-                images.forEach { image ->
-                    if (image.displayName.contains(searchQuery, ignoreCase = true) ||
-                        image.mimeType.contains(searchQuery, ignoreCase = true)
-                    ) {
-                        matches.add("Image: " + image.displayName)
-                    }
-                }
-                files.forEach { file ->
-                    if (file.displayName.contains(searchQuery, ignoreCase = true) ||
-                        file.mimeType.contains(searchQuery, ignoreCase = true)
-                    ) {
-                        matches.add("File: " + file.displayName)
-                    }
-                }
-                return matches
-            }
-
             fun itemMatches(
                 title: String,
                 subtitle: String,
                 content: String,
                 fields: Map<String, String>,
-                tags: List<String>,
-                attachmentNames: List<String>
+                tags: List<String>
             ): Boolean {
                 return title.contains(searchQuery, ignoreCase = true) ||
                     subtitle.contains(searchQuery, ignoreCase = true) ||
@@ -1915,14 +1787,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     fields.any { (key, value) ->
                         key.contains(searchQuery, ignoreCase = true) ||
                             value.contains(searchQuery, ignoreCase = true)
-                    } || tags.any { it.contains(searchQuery, ignoreCase = true) } || attachmentNames.isNotEmpty()
+                    } || tags.any { it.contains(searchQuery, ignoreCase = true) }
             }
 
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
                     if (node.isArchived || node.isDeleted) continue
-                    val matchingAttachments = matchingAttachmentNames(node.contentImages, node.contentFiles)
-                    if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags, matchingAttachments)) {
+                    if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags)) {
                         results.add(
                             SearchResult(
                                 itemId = node.id,
@@ -1930,7 +1801,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pkg = pkg,
                                 ancestorIds = ancestors,
                                 pathNames = pathNames,
-                                matchingAttachments = matchingAttachments,
                                 isStarred = node.isMarked,
                                 lastOpenedAt = node.lastOpenedAt,
                                 lastEditedAt = node.lastEditedAt
@@ -1949,8 +1819,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
             packagesToSearch.forEach { pkg ->
                 if (pkg.isArchived || pkg.isDeleted) return@forEach
-                val rootAttachments = matchingAttachmentNames(pkg.contentImages, pkg.contentFiles)
-                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags, rootAttachments)) {
+                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags)) {
                     results.add(
                         SearchResult(
                             itemId = pkg.id,
@@ -1958,7 +1827,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             pkg = pkg,
                             ancestorIds = emptyList(),
                             pathNames = listOf(pkg.title),
-                            matchingAttachments = rootAttachments,
                             isStarred = pkg.isMarked,
                             lastOpenedAt = pkg.lastOpenedAt,
                             lastEditedAt = pkg.lastEditedAt
@@ -2153,75 +2021,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
         saveData(markAsEdited = false)
         Toast.makeText(context, "Removed tag from $removed items.", Toast.LENGTH_SHORT).show()
-    }
-
-    fun appendImageToItem(packageId: String, targetId: String, image: ContentImage): Boolean {
-        val pkg = packages.firstOrNull { it.id == packageId } ?: return false
-        if (pkg.id == targetId) {
-            pkg.contentImages.add(image)
-            saveData()
-            return true
-        }
-        fun appendTo(nodes: List<Node>): Boolean {
-            for (node in nodes) {
-                if (node.id == targetId) {
-                    node.contentImages.add(image)
-                    return true
-                }
-                if (appendTo(node.nodes)) return true
-            }
-            return false
-        }
-        val added = appendTo(pkg.nodes)
-        if (added) saveData()
-        return added
-    }
-
-    fun appendFileToItem(packageId: String, targetId: String, file: ContentFile): Boolean {
-        val pkg = packages.firstOrNull { it.id == packageId } ?: return false
-        if (pkg.id == targetId) {
-            pkg.contentFiles.add(file)
-            saveData()
-            return true
-        }
-        fun appendTo(nodes: List<Node>): Boolean {
-            for (node in nodes) {
-                if (node.id == targetId) {
-                    node.contentFiles.add(file)
-                    return true
-                }
-                if (appendTo(node.nodes)) return true
-            }
-            return false
-        }
-        val added = appendTo(pkg.nodes)
-        if (added) saveData()
-        return added
-    }
-
-    fun openDocumentAttachment(file: ContentFile) {
-        val storedFile = File(File(context.filesDir, "attachments"), file.fileName)
-        if (!storedFile.isFile) {
-            Toast.makeText(context, "Attachment is missing", Toast.LENGTH_LONG).show()
-            return
-        }
-        try {
-            val uri = FileProvider.getUriForFile(
-                context,
-                context.packageName + ".fileprovider",
-                storedFile
-            )
-            val mimeType = file.mimeType.takeIf { it.isNotBlank() } ?: "*/*"
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(viewIntent, "Open attachment"))
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, "No installed app can open this file", Toast.LENGTH_LONG).show()
-        } catch (e: Throwable) {
-            Toast.makeText(context, "Could not open attachment", Toast.LENGTH_LONG).show()
-        }
     }
 
     fun clearWorkspaceNavigation() {
@@ -2985,119 +2784,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId }
 
-    val imagePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            val targetId = pendingImageTargetId
-            val packageId = pendingImagePackageId
-            var destination: File? = null
-            try {
-                if (targetId == null || packageId == null) error("No item selected")
-                val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                var displayName: String? = null
-                context.contentResolver.query(
-                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex >= 0) displayName = cursor.getString(nameIndex)
-                    }
-                }
-                val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "jpg"
-                val directory = File(context.filesDir, "attachments").apply { mkdirs() }
-                val fileName = UUID.randomUUID().toString() + "." + extension
-                destination = File(directory, fileName)
-                var totalBytes = 0L
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(destination!!).use { output ->
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            totalBytes += count
-                            if (totalBytes > 20L * 1024L * 1024L) error("Images must be 20 MB or smaller")
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                } ?: error("Could not read selected image")
-                val image = ContentImage(
-                    fileName = fileName,
-                    displayName = displayName?.takeIf { it.isNotBlank() } ?: "Image",
-                    mimeType = mimeType
-                )
-                if (!appendImageToItem(packageId, targetId, image)) error("The item could not be found")
-                Toast.makeText(context, "Image added", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) {
-                destination?.delete()
-                Toast.makeText(context, e.message ?: "Could not add image", Toast.LENGTH_LONG).show()
-            }
-        }
-        pendingImageTargetId = null
-        pendingImagePackageId = null
-    }
-
-    val documentPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val targetId = pendingDocumentTargetId
-            val packageId = pendingDocumentPackageId
-            var destination: File? = null
-            try {
-                if (targetId == null || packageId == null) error("No item selected")
-                var displayName = "Document"
-                context.contentResolver.query(
-                    uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex >= 0) {
-                            cursor.getString(nameIndex)?.takeIf { it.isNotBlank() }?.let { displayName = it }
-                        }
-                    }
-                }
-                val mimeType = context.contentResolver.getType(uri) ?: MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(displayName.substringAfterLast('.', "").lowercase())
-                    ?: "application/octet-stream"
-                val extensionFromName = displayName.substringAfterLast('.', "")
-                    .lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) }
-                val extension = extensionFromName
-                    ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-                    ?: "bin"
-                val directory = File(context.filesDir, "attachments").apply { mkdirs() }
-                val fileName = UUID.randomUUID().toString() + "." + extension
-                destination = File(directory, fileName)
-                var totalBytes = 0L
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(destination!!).use { output ->
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            totalBytes += count
-                            if (totalBytes > 50L * 1024L * 1024L) {
-                                error("Files must be 50 MB or smaller")
-                            }
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                } ?: error("Could not read selected file")
-                val attachment = ContentFile(
-                    fileName = fileName,
-                    displayName = displayName,
-                    mimeType = mimeType,
-                    sizeBytes = totalBytes
-                )
-                if (!appendFileToItem(packageId, targetId, attachment)) {
-                    error("The item could not be found")
-                }
-                Toast.makeText(context, "File attached", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) {
-                destination?.delete()
-                Toast.makeText(context, e.message ?: "Could not attach file", Toast.LENGTH_LONG).show()
-            }
-        }
-        pendingDocumentTargetId = null
-        pendingDocumentPackageId = null
-    }
-
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { selectedUri ->
             try {
@@ -3778,18 +3464,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-                        FilterChip(
+                        FlatFilterOption(
                             selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly && !showTrashOnly,
                             onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
                             label = { Text("All") }
                         )
-                        FilterChip(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; showTrashOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
-                        FilterChip(
+                        FlatFilterOption(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; showTrashOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
+                        FlatFilterOption(
                             selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && !showArchivedOnly,
                             onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
                             label = { Text("Items") }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = showStarredOnly,
                             onClick = {
                                 selectedTagFilter = null
@@ -3804,7 +3490,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             },
                             label = { Text("★ Starred") }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = showRecentOnly,
                             onClick = {
                                 selectedTagFilter = null
@@ -3819,7 +3505,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             },
                             label = { Text("Recently opened") }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = showRecentlyEditedOnly,
                             onClick = {
                                 selectedTagFilter = null
@@ -3834,7 +3520,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             },
                             label = { Text("Recently edited") }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = selectedTagFilter != null,
                             onClick = { showArchivedOnly = false; showTrashOnly = false; showTagBrowserDialog = true },
                             label = {
@@ -3846,7 +3532,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = showArchivedOnly,
                             onClick = {
                                 showArchivedOnly = !showArchivedOnly
@@ -3862,7 +3548,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             },
                             label = { Text("Archived") }
                         )
-                        FilterChip(
+                        FlatFilterOption(
                             selected = showTrashOnly,
                             onClick = {
                                 showTrashOnly = !showTrashOnly
@@ -3879,7 +3565,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             label = { Text("Trash") }
                         )
                     }
-                    Switch(checked = isDarkMode, onCheckedChange = onToggleDarkMode)
+                    TextButton(
+                        onClick = { onToggleDarkMode(!isDarkMode) },
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) { Text(if (isDarkMode) "Dark mode" else "Light mode") }
                 }
                 
                 Spacer(Modifier.height(16.dp))
@@ -3895,9 +3584,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(visibleArchived, key = { it.itemId }) { result ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
+                                FlatSection(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -3977,9 +3666,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     Text("Empty Trash", color = MaterialTheme.colorScheme.error)
                                 }
                             }
-                            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(visibleTrash, key = { it.itemId }) { result ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
+                                FlatSection(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -4035,9 +3724,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 } else if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
                     else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(searchResults) { result ->
-                                Card(modifier = Modifier.fillMaxWidth().clickable {
+                                FlatSection(modifier = Modifier.fillMaxWidth().clickable {
                                     markItemOpened(result.itemId)
                                     selectedPkgId = result.pkg.id
                                     currentPathIds = if (result.itemId == result.pkg.id) {
@@ -4055,16 +3744,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        result.matchingAttachments.forEach { attachmentName ->
-                                            Spacer(Modifier.height(5.dp))
-                                            Text(
-                                                attachmentName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -4078,7 +3757,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             item {
                                 Text(
                                     "Items tagged #$selectedTagFilter",
@@ -4088,7 +3767,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 )
                             }
                             items(taggedResults, key = { it.itemId }) { result ->
-                                Card(modifier = Modifier.fillMaxWidth().clickable {
+                                FlatSection(modifier = Modifier.fillMaxWidth().clickable {
                                     markItemOpened(result.itemId)
                                     selectedPkgId = result.pkg.id
                                     currentPathIds = if (result.itemId == result.pkg.id) emptyList()
@@ -4118,9 +3797,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(recentResults, key = { it.reference.id }) { result ->
-                                Card(
+                                FlatSection(
                                     modifier = Modifier.fillMaxWidth().clickable {
                                         openItemReference(result.reference)
                                         showRecentOnly = false
@@ -4163,9 +3842,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(recentlyEditedResults, key = { it.reference.id }) { result ->
-                                Card(
+                                FlatSection(
                                     modifier = Modifier.fillMaxWidth().clickable {
                                         openItemReference(result.reference)
                                         showRecentlyEditedOnly = false
@@ -4208,9 +3887,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(starredResults, key = { it.itemId }) { result ->
-                                Card(
+                                FlatSection(
                                     modifier = Modifier.fillMaxWidth().clickable {
                                         markItemOpened(result.itemId)
                                         selectedPkgId = result.pkg.id
@@ -4300,7 +3979,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }
                     key(refreshCounter) {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(sortedPackages, key = { it.id }) { pkg ->
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Row(
@@ -4388,8 +4067,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageFields = pageNode?.customFields ?: selectedPkg!!.customFields
                 val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
                 val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
-                val pageImages = pageNode?.contentImages ?: selectedPkg!!.contentImages
-                val pageFiles = pageNode?.contentFiles ?: selectedPkg!!.contentFiles
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
                 val visiblePageChildren = pageChildren.filterNot { it.isArchived || it.isDeleted }
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
@@ -4669,7 +4346,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             pageTagsDraft.forEach { tag ->
-                                                FilterChip(
+                                                FlatFilterOption(
                                                     selected = false,
                                                     onClick = {
                                                         if (isEditMode) {
@@ -4761,16 +4438,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         TextButton(onClick = { insertMarkdownTable() }) { Text("Insert table") }
                                         TextButton(onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
                                         TextButton(onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
-                                         TextButton(onClick = {
-                                             pendingDocumentTargetId = currentPageItemId
-                                             pendingDocumentPackageId = selectedPkg!!.id
-                                             documentPickerLauncher.launch(arrayOf("*/*"))
-                                         }) { Text("Add file") }
-                                         TextButton(onClick = {
-                                             pendingImageTargetId = currentPageItemId
-                                             pendingImagePackageId = selectedPkg!!.id
-                                             imagePickerLauncher.launch("image/*")
-                                         }) { Text("Add image") }
                                     }
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
@@ -4847,47 +4514,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         )
                                     }
-                                }
-                            }
-
-                            if (pageImages.isNotEmpty()) {
-                                pageImages.forEach { image ->
-                                    AttachmentImagePreview(
-                                        image = image,
-                                        file = File(File(context.filesDir, "attachments"), image.fileName),
-                                        onRemove = if (isEditMode) ({
-                                            if (pageNode != null) {
-                                                pageNode.contentImages = pageNode.contentImages.filterNot { it.id == image.id }.toMutableList()
-                                            } else {
-                                                selectedPkg!!.contentImages = selectedPkg!!.contentImages.filterNot { it.id == image.id }.toMutableList()
-                                            }
-                                            saveData()
-                                        }) else null
-                                    )
-                                }
-                            }
-
-                            if (pageFiles.isNotEmpty()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    "Files",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                pageFiles.forEach { attachment ->
-                                    AttachmentFileRow(
-                                        file = attachment,
-                                        onOpen = { openDocumentAttachment(attachment) },
-                                        onRemove = if (isEditMode) ({
-                                            if (pageNode != null) {
-                                                pageNode.contentFiles = pageNode.contentFiles.filterNot { it.id == attachment.id }.toMutableList()
-                                            } else {
-                                                selectedPkg!!.contentFiles = selectedPkg!!.contentFiles.filterNot { it.id == attachment.id }.toMutableList()
-                                            }
-                                            saveData()
-                                        }) else null
-                                    )
                                 }
                             }
 
@@ -5237,25 +4863,28 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Card(
-                            modifier = Modifier.weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(Modifier.padding(14.dp)) {
+                            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
                                 Text("ACTIVE ITEMS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(overview.activeItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                             }
-                        }
-                        Card(
-                            modifier = Modifier.weight(1f),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Column(Modifier.padding(14.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(52.dp)
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
                                 Text("ARCHIVED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(overview.archivedItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                             }
                         }
+                        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                     }
                     WorkspaceOverviewStatRow("In Trash", overview.trashedItems.toString())
                     WorkspaceOverviewStatRow("Top-level collections", overview.topLevelCollections.toString())
@@ -5264,10 +4893,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     WorkspaceOverviewStatRow("Unique tags", overview.uniqueTags.toString())
                     WorkspaceOverviewStatRow("Relationships", overview.relationships.toString())
                     WorkspaceOverviewStatRow("Saved templates", overview.templates.toString())
-                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    Text("ATTACHMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                    WorkspaceOverviewStatRow("Images", overview.images.toString())
-                    WorkspaceOverviewStatRow("Files", overview.files.toString())
+
                     if (overview.lastEditedAt > 0L) {
                         Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                         Text("Last edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -5507,10 +5133,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Directional", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = relationshipIsDirectional,
-                            onCheckedChange = { relationshipIsDirectional = it }
-                        )
+                        TextButton(
+                            onClick = { relationshipIsDirectional = !relationshipIsDirectional },
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) { Text(if (relationshipIsDirectional) "On" else "Off") }
                     }
                 }
             },
@@ -6183,192 +5809,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
 @Composable
 fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
-    val trackWidth = 64.dp; val trackHeight = 32.dp; val thumbSize = 28.dp
-    val offsetX by animateDpAsState(if (isDarkMode) trackWidth - thumbSize - 2.dp else 2.dp)
-    val trackColor = if (isDarkMode) Color(0xFF1E232B) else Color(0xFFF1F3F5)
-    val thumbColor = if (isDarkMode) Color.White else Color(0xFF1E232B)
-    Box(modifier = Modifier.width(trackWidth).height(trackHeight).clip(RoundedCornerShape(trackHeight / 2)).background(trackColor).clickable { onToggle(!isDarkMode) }, contentAlignment = Alignment.CenterStart) {
-        Row(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("☀️", fontSize = 14.sp); Text("🌙", fontSize = 14.sp)
-        }
-        Box(modifier = Modifier.padding(start = offsetX).size(thumbSize).clip(CircleShape).background(thumbColor), contentAlignment = Alignment.Center) {
-            Text(if (isDarkMode) "🌙" else "☀️", fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
-fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
-    if (query.isBlank()) { Text(text, style = style); return }
-    val startIdx = text.lowercase().indexOf(query.lowercase())
-    if (startIdx == -1) { Text(text, style = style) } 
-    else {
-        val annotated = buildAnnotatedString {
-            append(text.substring(0, startIdx))
-            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
-            append(text.substring(startIdx + query.length))
-        }
-        Text(annotated, style = style)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-@Composable
-fun NodeRow(
-    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
-    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
-) {
-    var offsetY by remember { mutableStateOf(0f) }
-    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val isSelected = selectedNodeIds.contains(node.id)
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-
-    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = if (offsetY != 0f) 8.dp.toPx() else 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
-        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        node.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    )
-                    if (node.subtitle.isNotBlank() && !isEditMode) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            node.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (!isEditMode) {
-                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
-                }
-                if (isEditMode) {
-                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
-
-                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
-                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
-                        )
-                    })
-                }
-            }
-        }
-        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
-    }
-}
-
-data class WorkspaceOverviewStats(
-    val activeItems: Int = 0,
-    val archivedItems: Int = 0,
-    val trashedItems: Int = 0,
-    val topLevelCollections: Int = 0,
-    val nestedItems: Int = 0,
-    val starredItems: Int = 0,
-    val uniqueTags: Int = 0,
-    val relationships: Int = 0,
-    val templates: Int = 0,
-    val images: Int = 0,
-    val files: Int = 0,
-    val lastEditedAt: Long = 0L
-)
-
-fun calculateWorkspaceStats(
-    packages: List<LibraryPackage>,
-    relationships: List<ItemRelationship>,
-    templates: List<ItemTemplate>
-): WorkspaceOverviewStats {
-    var activeItems = 0
-    var archivedItems = 0
-    var trashedItems = 0
-    var topLevelCollections = 0
-    var nestedItems = 0
-    var starredItems = 0
-    var images = 0
-    var files = 0
-    var lastEditedAt = 0L
-    val tags = linkedSetOf<String>()
-
-    fun collectTags(itemTags: List<String>) {
-        itemTags.map { it.trim().removePrefix("#").trim() }
-            .filter { it.isNotBlank() }
-            .forEach { tags.add(it.lowercase()) }
-    }
-
-    fun collectNode(node: Node, parentArchived: Boolean, parentDeleted: Boolean) {
-        val deleted = parentDeleted || node.isDeleted
-        val archived = parentArchived || node.isArchived
-        if (node.isDeleted) trashedItems++
-        if (!deleted) {
-            if (archived) {
-                archivedItems++
-            } else {
-                activeItems++
-                nestedItems++
-                if (node.isMarked) starredItems++
-                collectTags(node.tags)
-            }
-        }
-        images += node.contentImages.size
-        files += node.contentFiles.size
-        if (node.lastEditedAt > lastEditedAt) lastEditedAt = node.lastEditedAt
-        node.nodes.forEach { child -> collectNode(child, archived, deleted) }
-    }
-
-    packages.forEach { pkg ->
-        if (pkg.isDeleted) trashedItems++
-        if (!pkg.isDeleted) {
-            if (pkg.isArchived) {
-                archivedItems++
-            } else {
-                activeItems++
-                topLevelCollections++
-                if (pkg.isMarked) starredItems++
-                collectTags(pkg.tags)
-            }
-        }
-        images += pkg.contentImages.size
-        files += pkg.contentFiles.size
-        if (pkg.lastEditedAt > lastEditedAt) lastEditedAt = pkg.lastEditedAt
-        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived, pkg.isDeleted) }
-    }
-
-    return WorkspaceOverviewStats(
-        activeItems = activeItems,
-        archivedItems = archivedItems,
-        trashedItems = trashedItems,
-        topLevelCollections = topLevelCollections,
-        nestedItems = nestedItems,
-        starredItems = starredItems,
-        uniqueTags = tags.size,
-        relationships = relationships.size,
-        templates = templates.size,
-        images = images,
-        files = files,
-        lastEditedAt = lastEditedAt
-    )
-}
-
-@Composable
-fun WorkspaceOverviewStatRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    TextButton(
+        onClick = { onToggle(!isDarkMode) },
+        contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (isDarkMode) "Dark mode" else "Light mode")
     }
 }
 
