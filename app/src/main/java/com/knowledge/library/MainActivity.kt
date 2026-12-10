@@ -4400,7 +4400,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
-                            if (isEditMode || pageContentDraft.isNotBlank() || pageImages.isNotEmpty() || pageFiles.isNotEmpty()) {
+                            if (isEditMode || pageContentDraft.isNotBlank()) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
                                     OutlinedTextField(
