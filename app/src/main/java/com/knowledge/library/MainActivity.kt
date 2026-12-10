@@ -5817,6 +5817,210 @@ fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
+@Composable
+fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.typography.bodyLarge) {
+    if (query.isBlank()) { Text(text, style = style); return }
+    val startIdx = text.lowercase().indexOf(query.lowercase())
+    if (startIdx == -1) { Text(text, style = style) } 
+    else {
+        val annotated = buildAnnotatedString {
+            append(text.substring(0, startIdx))
+            withStyle(style = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)) { append(text.substring(startIdx, startIdx + query.length)) }
+            append(text.substring(startIdx + query.length))
+        }
+        Text(annotated, style = style)
+    }
+}
+
+@Composable
+fun FlatSection(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        content()
+        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), thickness = 1.dp)
+    }
+}
+
+@Composable
+fun FlatFilterOption(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            label()
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (selected) 2.dp else 1.dp)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                )
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun NodeRow(
+    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
+    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+) {
+    var offsetY by remember { mutableStateOf(0f) }
+    val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+    val isSelected = selectedNodeIds.contains(node.id)
+    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+
+    Column(modifier = Modifier.padding(start = (depth * 8).dp).background(bgColor).graphicsLayer { translationY = offsetY; shadowElevation = 0f }.zIndex(if (offsetY != 0f) 1f else 0f)) {
+        Surface(color = bgColor, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        node.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (node.subtitle.isNotBlank() && !isEditMode) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            node.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (!isEditMode) {
+                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
+                }
+                if (isEditMode) {
+                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
+
+                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
+                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
+                        )
+                    })
+                }
+            }
+        }
+        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+    }
+}
+
+data class WorkspaceOverviewStats(
+    val activeItems: Int = 0,
+    val archivedItems: Int = 0,
+    val trashedItems: Int = 0,
+    val topLevelCollections: Int = 0,
+    val nestedItems: Int = 0,
+    val starredItems: Int = 0,
+    val uniqueTags: Int = 0,
+    val relationships: Int = 0,
+    val templates: Int = 0,
+    val lastEditedAt: Long = 0L
+)
+
+fun calculateWorkspaceStats(
+    packages: List<LibraryPackage>,
+    relationships: List<ItemRelationship>,
+    templates: List<ItemTemplate>
+): WorkspaceOverviewStats {
+    var activeItems = 0
+    var archivedItems = 0
+    var trashedItems = 0
+    var topLevelCollections = 0
+    var nestedItems = 0
+    var starredItems = 0
+    var lastEditedAt = 0L
+    val tags = linkedSetOf<String>()
+
+    fun collectTags(itemTags: List<String>) {
+        itemTags.map { it.trim().removePrefix("#").trim() }
+            .filter { it.isNotBlank() }
+            .forEach { tags.add(it.lowercase()) }
+    }
+
+    fun collectNode(node: Node, parentArchived: Boolean, parentDeleted: Boolean) {
+        val deleted = parentDeleted || node.isDeleted
+        val archived = parentArchived || node.isArchived
+        if (node.isDeleted) trashedItems++
+        if (!deleted) {
+            if (archived) {
+                archivedItems++
+            } else {
+                activeItems++
+                nestedItems++
+                if (node.isMarked) starredItems++
+                collectTags(node.tags)
+            }
+        }
+        if (node.lastEditedAt > lastEditedAt) lastEditedAt = node.lastEditedAt
+        node.nodes.forEach { child -> collectNode(child, archived, deleted) }
+    }
+
+    packages.forEach { pkg ->
+        if (pkg.isDeleted) trashedItems++
+        if (!pkg.isDeleted) {
+            if (pkg.isArchived) {
+                archivedItems++
+            } else {
+                activeItems++
+                topLevelCollections++
+                if (pkg.isMarked) starredItems++
+                collectTags(pkg.tags)
+            }
+        }
+        if (pkg.lastEditedAt > lastEditedAt) lastEditedAt = pkg.lastEditedAt
+        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived, pkg.isDeleted) }
+    }
+
+    return WorkspaceOverviewStats(
+        activeItems = activeItems,
+        archivedItems = archivedItems,
+        trashedItems = trashedItems,
+        topLevelCollections = topLevelCollections,
+        nestedItems = nestedItems,
+        starredItems = starredItems,
+        uniqueTags = tags.size,
+        relationships = relationships.size,
+        templates = templates.size,
+        lastEditedAt = lastEditedAt
+    )
+}
+
+@Composable
+fun WorkspaceOverviewStatRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 fun countNodes(nodes: List<Node>): Int {
     var count = nodes.size
     nodes.forEach { count += countNodes(it.nodes) }
