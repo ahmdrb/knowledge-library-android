@@ -4282,7 +4282,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 .padding(top = 20.dp, bottom = 16.dp)
                         ) {
                             if (isEditMode) {
-                                OutlinedTextField(shape = RectangleShape, 
+                                OutlinedTextField( 
                                     value = pageTitleDraft,
                                     onValueChange = {
                                         pageTitleDraft = it
@@ -4307,7 +4307,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (isEditMode || pageSubtitleDraft.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
                                 if (isEditMode) {
-                                    OutlinedTextField(shape = RectangleShape, 
+                                    OutlinedTextField( 
                                         value = pageSubtitleDraft,
                                         onValueChange = {
                                             pageSubtitleDraft = it
@@ -4413,7 +4413,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (isEditMode || pageContentDraft.isNotBlank()) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
-                                    OutlinedTextField(shape = RectangleShape, 
+                                    OutlinedTextField( 
                                         value = pageContentEditor,
                                         onValueChange = {
                                             val updatedFormats = adjustFormatRangesForTextChange(
@@ -4554,7 +4554,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pageFieldsDraft.forEachIndexed { index, field ->
                                     if (isEditMode) {
                                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                            OutlinedTextField(shape = RectangleShape, 
+                                            OutlinedTextField( 
                                                 value = field.first,
                                                 onValueChange = { newName ->
                                                     if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
@@ -4570,7 +4570,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 shape = RoundedCornerShape(0.dp)
                                             )
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                OutlinedTextField(shape = RectangleShape, 
+                                                OutlinedTextField( 
                                                     value = field.second,
                                                     onValueChange = { newValue ->
                                                         pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
