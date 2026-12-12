@@ -3118,6 +3118,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
                 title = {
                     Box {
                         TextButton(
@@ -3176,8 +3179,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 },
                 actions = {
-                    TextButton(shape = RectangleShape, onClick = {
-                        val enteringEditMode = !isEditMode
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                        )
+                        TextButton(shape = RectangleShape, onClick = {
+                            val enteringEditMode = !isEditMode
                         isEditMode = enteringEditMode
                         if (!enteringEditMode) {
                             selectionMode = false
@@ -3187,7 +3197,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             showAddNodeDialog = false
                             showPasteDialog = false
                         }
-                    }) { Text(if (isEditMode) "Done" else "Edit") }
+                        }) { Text(if (isEditMode) "Done" else "Edit") }
+                    }
                     if (selectedPkgId != null && selectedPkg != null) {
                         OutlinedButton(shape = RectangleShape, onClick = {
                             val currentNode = currentPath.lastOrNull()
@@ -3474,7 +3485,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     shape = RectangleShape,
                     value = searchQuery,
@@ -3493,8 +3503,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
-
-                Spacer(Modifier.height(8.dp))
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -3630,7 +3638,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                Spacer(Modifier.height(12.dp))
                 if (showArchivedOnly) {
                     val visibleArchived = archivedResults.filter { result ->
                         searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
@@ -3985,7 +3992,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         "opened" -> filteredPackages.sortedByDescending { it.lastOpenedAt }
                         else -> filteredPackages
                     }
-                    Box(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
