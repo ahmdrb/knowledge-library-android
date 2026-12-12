@@ -4945,7 +4945,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showCreateWorkspaceDialog = false },
             title = { Text("New workspace") },
             text = {
-                OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+                OutlinedTextField(shape = RectangleShape, value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
             },
             confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
@@ -4987,7 +4987,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showRenameWorkspaceDialog = false },
             title = { Text("Rename workspace") },
             text = {
-                OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
+                OutlinedTextField(shape = RectangleShape, value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
             },
             confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
@@ -5426,7 +5426,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showPasteDialog) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
-            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
+            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(shape = RectangleShape, value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
             confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showPasteDialog = false }) { Text("Cancel") } }
         )
@@ -5435,7 +5435,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showRenameDialog) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
-            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
+            text = { OutlinedTextField(shape = RectangleShape, value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
             confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showRenameDialog = false }) { Text("Cancel") } }
         )
@@ -5446,7 +5446,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
             text = {
                 Column {
-                    OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true)
+                    OutlinedTextField(shape = RectangleShape, value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true)
                     OutlinedButton(shape = RectangleShape, onClick = {
                         templateTargetIsRoot = false
                         templateTargetPackageId = selectedPkg?.id
@@ -5811,7 +5811,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
             text = {
                 Column {
-                    OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true)
+                    OutlinedTextField(shape = RectangleShape, value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true)
                     OutlinedButton(shape = RectangleShape, onClick = {
                         templateTargetIsRoot = true
                         templateTargetPackageId = null
