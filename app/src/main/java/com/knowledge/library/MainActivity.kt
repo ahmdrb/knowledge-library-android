@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -3118,9 +3120,20 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             TopAppBar(
                 title = {
                     Box {
-                        OutlinedButton(shape = RectangleShape, onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
-                            Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(
+                            shape = RectangleShape,
+                            onClick = { showWorkspaceMenu = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    activeWorkspace?.name ?: "My Universe",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
                             workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
@@ -3163,7 +3176,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 },
                 actions = {
-                    OutlinedButton(shape = RectangleShape, onClick = {
+                    TextButton(shape = RectangleShape, onClick = {
                         val enteringEditMode = !isEditMode
                         isEditMode = enteringEditMode
                         if (!enteringEditMode) {
@@ -3461,12 +3474,36 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(shape = RectangleShape, value = searchQuery, onValueChange = { searchQuery = it; if (it.isNotBlank()) selectedTagFilter = null }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
-                
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    shape = RectangleShape,
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        if (it.isNotBlank()) selectedTagFilter = null
+                    },
+                    label = { Text("Search deeply...") },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Text("✕", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
                 Spacer(Modifier.height(8.dp))
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                            .horizontalScroll(rememberScrollState())
+                    ) {
                         FlatFilterOption(
                             selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly && !showTrashOnly,
                             onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
@@ -3569,18 +3606,31 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                            .padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(shape = RectangleShape, 
+                        Text(
+                            "Appearance",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            shape = RectangleShape,
                             onClick = { onToggleDarkMode(!isDarkMode) },
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) { Text(if (isDarkMode) "Dark mode" else "Light mode") }
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(if (isDarkMode) "Dark mode" else "Light mode")
+                            Text("  ↔", color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
                 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 if (showArchivedOnly) {
                     val visibleArchived = archivedResults.filter { result ->
                         searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
@@ -3935,55 +3985,65 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         "opened" -> filteredPackages.sortedByDescending { it.lastOpenedAt }
                         else -> filteredPackages
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box {
-                            OutlinedButton(shape = RectangleShape, onClick = { showHomeSortMenu = true }) {
-                                Text(
-                                    "Sort: " + when (homeSortOrder) {
-                                        "title_asc" -> "A–Z"
-                                        "title_desc" -> "Z–A"
-                                        "edited" -> "Recently updated"
-                                        "opened" -> "Recently opened"
-                                        else -> "Custom order"
+                    Box(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                .clickable { showHomeSortMenu = true }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Sort by",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                when (homeSortOrder) {
+                                    "title_asc" -> "A–Z"
+                                    "title_desc" -> "Z–A"
+                                    "edited" -> "Recently updated"
+                                    "opened" -> "Recently opened"
+                                    else -> "Custom order"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text("  ▾", color = MaterialTheme.colorScheme.primary)
+                        }
+                        DropdownMenu(
+                            expanded = showHomeSortMenu,
+                            onDismissRequest = { showHomeSortMenu = false }
+                        ) {
+                            listOf(
+                                "custom" to "Custom order",
+                                "title_asc" to "Title: A–Z",
+                                "title_desc" to "Title: Z–A",
+                                "edited" to "Recently updated",
+                                "opened" to "Recently opened"
+                            ).forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(label)
+                                            if (homeSortOrder == value) {
+                                                Text("✓", color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        homeSortOrder = value
+                                        prefs.edit().putString("home_sort_order", value).apply()
+                                        showHomeSortMenu = false
                                     }
                                 )
-                                Text("  ▾", color = MaterialTheme.colorScheme.primary)
-                            }
-                            DropdownMenu(
-                                expanded = showHomeSortMenu,
-                                onDismissRequest = { showHomeSortMenu = false }
-                            ) {
-                                listOf(
-                                    "custom" to "Custom order",
-                                    "title_asc" to "Title: A–Z",
-                                    "title_desc" to "Title: Z–A",
-                                    "edited" to "Recently updated",
-                                    "opened" to "Recently opened"
-                                ).forEach { (value, label) ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(label)
-                                                if (homeSortOrder == value) {
-                                                    Text("✓", color = MaterialTheme.colorScheme.primary)
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            homeSortOrder = value
-                                            prefs.edit().putString("home_sort_order", value).apply()
-                                            showHomeSortMenu = false
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
@@ -5872,20 +5932,40 @@ fun FlatFilterOption(
     onClick: () -> Unit,
     label: @Composable () -> Unit
 ) {
-    Column(
+    val separatorColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val selectedColor = MaterialTheme.colorScheme.primary
+    Row(
         modifier = Modifier
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+            .background(
+                if (selected) selectedColor.copy(alpha = 0.10f)
+                else MaterialTheme.colorScheme.surface
             )
+            .drawBehind {
+                val separatorWidth = 1.dp.toPx()
+                val separatorX = size.width - separatorWidth / 2f
+                drawLine(
+                    color = separatorColor,
+                    start = Offset(separatorX, 0f),
+                    end = Offset(separatorX, size.height),
+                    strokeWidth = separatorWidth
+                )
+                if (selected) {
+                    val accentWidth = 2.dp.toPx()
+                    val accentY = size.height - accentWidth / 2f
+                    drawLine(
+                        color = selectedColor,
+                        start = Offset(0f, accentY),
+                        end = Offset(size.width, accentY),
+                        strokeWidth = accentWidth
+                    )
+                }
+            }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            label()
-        }
+        label()
     }
 }
 
