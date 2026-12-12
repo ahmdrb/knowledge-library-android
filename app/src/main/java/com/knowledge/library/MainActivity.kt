@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -3117,7 +3118,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             TopAppBar(
                 title = {
                     Box {
-                        OutlinedButton(onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        OutlinedButton(shape = RectangleShape, onClick = { showWorkspaceMenu = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
                             Text(activeWorkspace?.name ?: "My Universe", fontWeight = FontWeight.SemiBold)
                             Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -3162,7 +3163,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 },
                 actions = {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = RectangleShape, onClick = {
                         val enteringEditMode = !isEditMode
                         isEditMode = enteringEditMode
                         if (!enteringEditMode) {
@@ -3175,7 +3176,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }) { Text(if (isEditMode) "Done" else "Edit") }
                     if (selectedPkgId != null && selectedPkg != null) {
-                        OutlinedButton(onClick = {
+                        OutlinedButton(shape = RectangleShape, onClick = {
                             val currentNode = currentPath.lastOrNull()
                             val exportItem = if (currentNode == null) {
                                 LibraryPackage.fromJson(selectedPkg.toJson())
@@ -3231,7 +3232,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
                         val currentItemDeleted = currentPath.lastOrNull()?.isDeleted ?: selectedPkg.isDeleted
                         if (currentItemDeleted) {
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = RectangleShape, onClick = {
                                 val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
                                 setItemDeleted(itemId, false)
                                 selectedPkgId = null
@@ -3240,7 +3241,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
                             }) { Text("Restore") }
                         } else {
-                            OutlinedButton(
+                            OutlinedButton(shape = RectangleShape, 
                                 onClick = {
                                     val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
                                     setItemDeleted(itemId, true)
@@ -3252,7 +3253,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                             ) { Text("Delete") }
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = RectangleShape, onClick = {
                                 val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
                                 val archived = !currentItemArchived
                                 setItemArchived(itemId, archived)
@@ -3263,8 +3264,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Toast.makeText(context, if (archived) "Item archived" else "Item restored", Toast.LENGTH_SHORT).show()
                             }) { Text(if (currentItemArchived) "Restore" else "Archive") }
                         }
-                        OutlinedButton(onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
-                        OutlinedButton(onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
+                        OutlinedButton(shape = RectangleShape, onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
+                        OutlinedButton(shape = RectangleShape, onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
                             Text("Home", fontWeight = FontWeight.Bold)
                         }
                     }
@@ -3278,21 +3279,21 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                             if (selectedNodeIds.size == 1) {
-                                OutlinedButton(onClick = {
+                                OutlinedButton(shape = RectangleShape, onClick = {
                                     val targetId = selectedNodeIds.first()
                                     fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
                                     renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
                                 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
                             }
-                            OutlinedButton(onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
+                            OutlinedButton(shape = RectangleShape, onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
                             
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = RectangleShape, onClick = {
                                 fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
                                 packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
                                 Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
                             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
 
-                            OutlinedButton(
+                            OutlinedButton(shape = RectangleShape, 
                                 enabled = selectedNodeIds.isNotEmpty(),
                                 onClick = {
                                     val idsToArchive = selectedNodeIds.toSet()
@@ -3333,9 +3334,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) { Text("Archive", fontSize = 13.sp) }
 
-                            OutlinedButton(onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
+                            OutlinedButton(shape = RectangleShape, onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
                             
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = RectangleShape, onClick = {
                                 val idsToDelete = selectedNodeIds.toSet()
                                 val count = idsToDelete.size
                                 fun markDeleted(nodes: List<Node>) {
@@ -3367,7 +3368,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     }
                                 }
                             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-                            OutlinedButton(onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                            OutlinedButton(shape = RectangleShape, onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
                         }
                     }
                 }
@@ -3395,12 +3396,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        OutlinedButton(shape = RectangleShape, 
                             enabled = isEditMode,
                             onClick = { if (isEditMode) showAddCollectionDialog = true }
                         ) { Text("New item") }
                         Box {
-                            OutlinedButton(
+                            OutlinedButton(shape = RectangleShape, 
                                 onClick = { showHomeActionsMenu = true },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
@@ -3461,11 +3462,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 
                 Spacer(Modifier.height(16.dp))
-                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it; if (it.isNotBlank()) selectedTagFilter = null }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(shape = RectangleShape, value = searchQuery, onValueChange = { searchQuery = it; if (it.isNotBlank()) selectedTagFilter = null }, label = { Text("Search deeply...") }, trailingIcon = { if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) { Text("✕", fontWeight = FontWeight.Bold) } }, modifier = Modifier.fillMaxWidth())
                 
                 Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         FlatFilterOption(
                             selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly && !showTrashOnly,
                             onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
@@ -3567,10 +3568,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             label = { Text("Trash") }
                         )
                     }
-                    OutlinedButton(
-                        onClick = { onToggleDarkMode(!isDarkMode) },
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) { Text(if (isDarkMode) "Dark mode" else "Light mode") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(shape = RectangleShape, 
+                            onClick = { onToggleDarkMode(!isDarkMode) },
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) { Text(if (isDarkMode) "Dark mode" else "Light mode") }
+                    }
                 }
                 
                 Spacer(Modifier.height(16.dp))
@@ -3616,7 +3623,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        OutlinedButton(onClick = {
+                                        OutlinedButton(shape = RectangleShape, onClick = {
                                             setItemArchived(result.itemId, false)
                                             Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
                                         }) { Text("Restore") }
@@ -3649,7 +3656,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
-                                OutlinedButton(onClick = {
+                                OutlinedButton(shape = RectangleShape, onClick = {
                                     val restoredCount = restoreAllDeletedItems()
                                     searchQuery = ""
                                     Toast.makeText(
@@ -3664,7 +3671,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }) {
                                     Text("Restore all")
                                 }
-                                OutlinedButton(onClick = { showEmptyTrashDialog = true }) {
+                                OutlinedButton(shape = RectangleShape, onClick = { showEmptyTrashDialog = true }) {
                                     Text("Empty Trash", color = MaterialTheme.colorScheme.error)
                                 }
                             }
@@ -3709,11 +3716,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
-                                            OutlinedButton(onClick = {
+                                            OutlinedButton(shape = RectangleShape, onClick = {
                                                 setItemDeleted(result.itemId, false)
                                                 Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
                                             }) { Text("Restore") }
-                                            OutlinedButton(onClick = { trashDeleteTargetId = result.itemId }) {
+                                            OutlinedButton(shape = RectangleShape, onClick = { trashDeleteTargetId = result.itemId }) {
                                                 Text("Delete forever", color = MaterialTheme.colorScheme.error)
                                             }
                                         }
@@ -3934,7 +3941,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
-                            OutlinedButton(onClick = { showHomeSortMenu = true }) {
+                            OutlinedButton(shape = RectangleShape, onClick = { showHomeSortMenu = true }) {
                                 Text(
                                     "Sort: " + when (homeSortOrder) {
                                         "title_asc" -> "A–Z"
@@ -4001,7 +4008,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                         if (isEditMode) {
-                                            OutlinedButton(onClick = {
+                                            OutlinedButton(shape = RectangleShape, onClick = {
                                                 pkg.isMarked = !pkg.isMarked
                                                 saveData()
                                             }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
@@ -4275,7 +4282,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 .padding(top = 20.dp, bottom = 16.dp)
                         ) {
                             if (isEditMode) {
-                                OutlinedTextField(
+                                OutlinedTextField(shape = RectangleShape, 
                                     value = pageTitleDraft,
                                     onValueChange = {
                                         pageTitleDraft = it
@@ -4300,7 +4307,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (isEditMode || pageSubtitleDraft.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
                                 if (isEditMode) {
-                                    OutlinedTextField(
+                                    OutlinedTextField(shape = RectangleShape, 
                                         value = pageSubtitleDraft,
                                         onValueChange = {
                                             pageSubtitleDraft = it
@@ -4324,7 +4331,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
 
                             if (isEditMode) {
-                                OutlinedButton(
+                                OutlinedButton(shape = RectangleShape, 
                                     onClick = {
                                         saveTemplateName = pageTitleDraft.trim().ifBlank { "New template" }
                                         showSaveTemplateDialog = true
@@ -4375,7 +4382,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            OutlinedTextField(
+                                            OutlinedTextField(shape = RectangleShape, 
                                                 value = pageTagInput,
                                                 onValueChange = { pageTagInput = it.take(40) },
                                                 label = { Text("Add a tag") },
@@ -4383,7 +4390,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            OutlinedButton(
+                                            OutlinedButton(shape = RectangleShape, 
                                                 enabled = pageTagInput.isNotBlank(),
                                                 onClick = { addPageTag() }
                                             ) { Text("Add") }
@@ -4406,7 +4413,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (isEditMode || pageContentDraft.isNotBlank()) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
-                                    OutlinedTextField(
+                                    OutlinedTextField(shape = RectangleShape, 
                                         value = pageContentEditor,
                                         onValueChange = {
                                             val updatedFormats = adjustFormatRangesForTextChange(
@@ -4438,9 +4445,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.Start
                                     ) {
-                                        OutlinedButton(onClick = { insertMarkdownTable() }) { Text("Insert table") }
-                                        OutlinedButton(onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
-                                        OutlinedButton(onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
+                                        OutlinedButton(shape = RectangleShape, onClick = { insertMarkdownTable() }) { Text("Insert table") }
+                                        OutlinedButton(shape = RectangleShape, onClick = { insertMathBlock(inline = false) }) { Text("Insert equation") }
+                                        OutlinedButton(shape = RectangleShape, onClick = { insertMathBlock(inline = true) }) { Text("Inline math") }
                                     }
                                     if (selectedPhrase.isNotBlank()) {
                                         Row(
@@ -4448,15 +4455,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            OutlinedButton(onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
-                                            OutlinedButton(onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
-                                            OutlinedButton(onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
-                                            OutlinedButton(onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
-                                            OutlinedButton(onClick = { applyPageFormat("code") }) { Text("Code") }
-                                            OutlinedButton(onClick = { applyBulletList() }) { Text("• List") }
-                                            OutlinedButton(onClick = { openLinkPickerForSelection() }) { Text("Link") }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyPageFormat("bold") }) { Text("B", fontWeight = FontWeight.Bold) }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyPageFormat("italic") }) { Text("I", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyPageFormat("underline") }) { Text("U", textDecoration = TextDecoration.Underline) }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyPageFormat("highlight") }) { Text("Highlight") }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyPageFormat("code") }) { Text("Code") }
+                                            OutlinedButton(shape = RectangleShape, onClick = { applyBulletList() }) { Text("• List") }
+                                            OutlinedButton(shape = RectangleShape, onClick = { openLinkPickerForSelection() }) { Text("Link") }
                                             matchingItemsForSelection.forEach { match ->
-                                                OutlinedButton(onClick = {
+                                                OutlinedButton(shape = RectangleShape, onClick = {
                                                     val occurrence = countPhraseOccurrencesBefore(
                                                         pageContentEditor.text, selectedPhrase, selectionStart
                                                     )
@@ -4484,14 +4491,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                                OutlinedButton(onClick = {
+                                                OutlinedButton(shape = RectangleShape, onClick = {
                                                     pendingContentLinkItemId = currentPageItemId
                                                     pendingContentLinkPhrase = link.phrase
                                                     pendingContentLinkOccurrence = link.occurrence
                                                     contentLinkSearch = ""
                                                     showContentLinkPicker = true
                                                 }) { Text("Change") }
-                                                OutlinedButton(onClick = {
+                                                OutlinedButton(shape = RectangleShape, onClick = {
                                                     val updated = pageContentLinks.filterNot { it.id == link.id }.toMutableList()
                                                     if (pageNode != null) pageNode.contentLinks = updated
                                                     else selectedPkg!!.contentLinks = updated
@@ -4531,7 +4538,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     if (isEditMode) {
-                                        OutlinedButton(onClick = {
+                                        OutlinedButton(shape = RectangleShape, onClick = {
                                             var number = pageFieldsDraft.size + 1
                                             var fieldName = "Field $number"
                                             while (pageFieldsDraft.any { it.first.equals(fieldName, ignoreCase = true) }) {
@@ -4547,7 +4554,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pageFieldsDraft.forEachIndexed { index, field ->
                                     if (isEditMode) {
                                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                            OutlinedTextField(
+                                            OutlinedTextField(shape = RectangleShape, 
                                                 value = field.first,
                                                 onValueChange = { newName ->
                                                     if (pageFieldsDraft.withIndex().any { it.index != index && it.value.first.equals(newName, ignoreCase = true) }) {
@@ -4563,7 +4570,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 shape = RoundedCornerShape(0.dp)
                                             )
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                OutlinedTextField(
+                                                OutlinedTextField(shape = RectangleShape, 
                                                     value = field.second,
                                                     onValueChange = { newValue ->
                                                         pageFieldsDraft = pageFieldsDraft.toMutableList().also { it[index] = it[index].first to newValue }
@@ -4573,7 +4580,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     modifier = Modifier.weight(1f),
                                                     shape = RoundedCornerShape(0.dp)
                                                 )
-                                                OutlinedButton(onClick = {
+                                                OutlinedButton(shape = RectangleShape, onClick = {
                                                     pageFieldsDraft = pageFieldsDraft.filterIndexed { i, _ -> i != index }
                                                     persistPageFields()
                                                 }) { Text("Remove") }
@@ -4699,7 +4706,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (isEditMode) {
-                                        OutlinedButton(onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
+                                        OutlinedButton(shape = RectangleShape, onClick = { openRelationshipEditor(currentItemId = currentItemId) }) {
                                             Text("Add")
                                         }
                                     }
@@ -4737,10 +4744,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 }
                                             }
                                             if (isEditMode) {
-                                                OutlinedButton(onClick = { openRelationshipEditor(relationship, currentItemId) }) {
+                                                OutlinedButton(shape = RectangleShape, onClick = { openRelationshipEditor(relationship, currentItemId) }) {
                                                     Text("Edit")
                                                 }
-                                                OutlinedButton(onClick = {
+                                                OutlinedButton(shape = RectangleShape, onClick = {
                                                     relationships = relationships.filterNot { it.id == relationship.id }
                                                     saveRelationships()
                                                 }) {
@@ -4765,8 +4772,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (isEditMode && !selectionMode) OutlinedButton(onClick = { selectionMode = true }) { Text("Select") }
-                                    if (isEditMode) OutlinedButton(onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                    if (isEditMode && !selectionMode) OutlinedButton(shape = RectangleShape, onClick = { selectionMode = true }) { Text("Select") }
+                                    if (isEditMode) OutlinedButton(shape = RectangleShape, onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
                                 }
                                 Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                             }
@@ -4814,7 +4821,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     onClick = {
                         val idsToDelete = deletedResults.map { it.itemId }
                         var deletedCount = 0
@@ -4833,7 +4840,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Empty Trash") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showEmptyTrashDialog = false }) { Text("Cancel") }
+                OutlinedButton(shape = RectangleShape, onClick = { showEmptyTrashDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -4847,7 +4854,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 Text("This item and all of its nested items will be permanently deleted. Attachments that are not used elsewhere will also be removed. This cannot be undone.")
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     onClick = {
                         if (targetId != null && permanentlyDeleteItem(targetId)) {
                             Toast.makeText(context, "Item permanently deleted", Toast.LENGTH_SHORT).show()
@@ -4858,7 +4865,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Delete forever") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { trashDeleteTargetId = null }) { Text("Cancel") }
+                OutlinedButton(shape = RectangleShape, onClick = { trashDeleteTargetId = null }) { Text("Cancel") }
             }
         )
     }
@@ -4928,7 +4935,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showWorkspaceOverview = false }) { Text("Done") }
+                OutlinedButton(shape = RectangleShape, onClick = { showWorkspaceOverview = false }) { Text("Done") }
             }
         )
     }
@@ -4940,8 +4947,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = {
                 OutlinedTextField(value = newWorkspaceName, onValueChange = { newWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
             },
-            confirmButton = { OutlinedButton(onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
-            dismissButton = { OutlinedButton(onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { createWorkspace(newWorkspaceName) }) { Text("Create") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showCreateWorkspaceDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -4953,12 +4960,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = { Text("What would you like to do with this workspace?") },
             confirmButton = {
                 Row {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = RectangleShape, onClick = {
                         renameWorkspaceName = targetWorkspace?.name ?: ""
                         showWorkspaceActions = false
                         showRenameWorkspaceDialog = true
                     }) { Text("Rename") }
-                    OutlinedButton(
+                    OutlinedButton(shape = RectangleShape, 
                         enabled = workspaces.size > 1,
                         onClick = {
                             deleteWorkspaceConfirmation = ""
@@ -4970,7 +4977,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
+                OutlinedButton(shape = RectangleShape, onClick = { showWorkspaceActions = false; workspaceActionTargetId = null }) { Text("Cancel") }
             }
         )
     }
@@ -4982,8 +4989,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = {
                 OutlinedTextField(value = renameWorkspaceName, onValueChange = { renameWorkspaceName = it }, label = { Text("Workspace name") }, singleLine = true)
             },
-            confirmButton = { OutlinedButton(onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
-            dismissButton = { OutlinedButton(onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { renameActiveWorkspace(renameWorkspaceName) }) { Text("Save") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showRenameWorkspaceDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -4997,17 +5004,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     Text("This permanently deletes the workspace and all of its items. This cannot be undone.")
                     Spacer(Modifier.height(12.dp))
                     Text("Type the exact workspace name to confirm: " + (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: workspaceToDelete?.name ?: ""))
-                    OutlinedTextField(value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
+                    OutlinedTextField(shape = RectangleShape, value = deleteWorkspaceConfirmation, onValueChange = { deleteWorkspaceConfirmation = it }, label = { Text("Workspace name") }, singleLine = true)
                 }
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = workspaceActionTargetId != null && workspaces.size > 1 && deleteWorkspaceConfirmation == (workspaces.firstOrNull { it.id == workspaceActionTargetId }?.name ?: ""),
                     onClick = { deleteActiveWorkspace() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete permanently") }
             },
-            dismissButton = { OutlinedButton(onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showDeleteWorkspaceDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -5032,7 +5039,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = contentLinkSearch,
                         onValueChange = { contentLinkSearch = it },
                         label = { Text("Find destination item") },
@@ -5065,7 +5072,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {},
-            dismissButton = { OutlinedButton(onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showContentLinkPicker = false }) { Text("Cancel") } }
         )
     }
 
@@ -5088,7 +5095,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = relationshipTargetSearch,
                         onValueChange = {
                             relationshipTargetSearch = it
@@ -5129,7 +5136,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = relationshipLabelDraft,
                         onValueChange = { relationshipLabelDraft = it },
                         label = { Text("Relationship type") },
@@ -5137,7 +5144,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = relationshipDescriptionDraft,
                         onValueChange = { relationshipDescriptionDraft = it },
                         label = { Text("Description (optional)") },
@@ -5146,7 +5153,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Directional", modifier = Modifier.weight(1f))
-                        OutlinedButton(
+                        OutlinedButton(shape = RectangleShape, 
                             onClick = { relationshipIsDirectional = !relationshipIsDirectional },
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) { Text(if (relationshipIsDirectional) "On" else "Off") }
@@ -5154,7 +5161,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = relationshipTargetId != null &&
                         relationshipTargetId != currentRelationshipItemId &&
                         relationshipLabelDraft.isNotBlank(),
@@ -5162,7 +5169,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Save") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
+                OutlinedButton(shape = RectangleShape, onClick = { showRelationshipDialog = false; editingRelationshipId = null }) {
                     Text("Cancel")
                 }
             }
@@ -5210,12 +5217,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             confirmButton = {
                 Row {
                     if (isEditMode) {
-                        OutlinedButton(onClick = {
+                        OutlinedButton(shape = RectangleShape, onClick = {
                             showTagBrowserDialog = false
                             showTagManagerDialog = true
                         }) { Text("Manage tags") }
                     }
-                    OutlinedButton(onClick = { showTagBrowserDialog = false }) { Text("Close") }
+                    OutlinedButton(shape = RectangleShape, onClick = { showTagBrowserDialog = false }) { Text("Close") }
                 }
             }
         )
@@ -5257,13 +5264,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                OutlinedButton(onClick = {
+                                OutlinedButton(shape = RectangleShape, onClick = {
                                     tagRenameTarget = tag
                                     tagRenameDraft = tag
                                     showTagManagerDialog = false
                                     showTagRenameDialog = true
                                 }) { Text("Rename") }
-                                OutlinedButton(
+                                OutlinedButton(shape = RectangleShape, 
                                     onClick = {
                                         tagDeleteTarget = tag
                                         showTagManagerDialog = false
@@ -5280,7 +5287,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showTagManagerDialog = false }) { Text("Done") }
+                OutlinedButton(shape = RectangleShape, onClick = { showTagManagerDialog = false }) { Text("Done") }
             }
         )
     }
@@ -5294,7 +5301,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             title = { Text("Rename tag") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = tagRenameDraft,
                         onValueChange = { tagRenameDraft = it.take(80) },
                         label = { Text("New tag name") },
@@ -5309,7 +5316,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = normalizeManagedTag(tagRenameDraft).isNotBlank(),
                     onClick = {
                         tagRenameTarget?.let { renameWorkspaceTag(it, tagRenameDraft) }
@@ -5319,7 +5326,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Save") }
             },
             dismissButton = {
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = RectangleShape, onClick = {
                     showTagRenameDialog = false
                     showTagManagerDialog = true
                 }) { Text("Cancel") }
@@ -5342,7 +5349,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     onClick = {
                         targetTag?.let { deleteWorkspaceTag(it) }
                         showTagDeleteDialog = false
@@ -5354,7 +5361,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Remove tag") }
             },
             dismissButton = {
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = RectangleShape, onClick = {
                     showTagDeleteDialog = false
                     showTagManagerDialog = true
                 }) { Text("Cancel") }
@@ -5366,8 +5373,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val filteredCollections = packages.filter { it.title.contains(filterSearchQuery, ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { showFilterDialog = false }, title = { Text("Filter Items") },
-            text = { Column { OutlinedTextField(value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
-            confirmButton = { OutlinedButton(onClick = { showFilterDialog = false }) { Text("Close") } }
+            text = { Column { OutlinedTextField(shape = RectangleShape, value = filterSearchQuery, onValueChange = { filterSearchQuery = it }, label = { Text("Search...") }, modifier = Modifier.fillMaxWidth(), singleLine = true); Spacer(Modifier.height(12.dp)); LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) { item { DropdownMenuItem(text = { Text("All Items", fontWeight = FontWeight.Bold) }, onClick = { searchFilterPkgId = null; showFilterDialog = false }); Divider() }; items(filteredCollections) { pkg -> DropdownMenuItem(text = { Text(pkg.title) }, onClick = { searchFilterPkgId = pkg.id; showFilterDialog = false }) } } } },
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { showFilterDialog = false }) { Text("Close") } }
         )
     }
     
@@ -5384,13 +5391,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
             text = {
                 Column {
-                    OutlinedTextField(value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(shape = RectangleShape, value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Spacer(Modifier.height(8.dp))
                     if (currentTargetPkg != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                            OutlinedButton(onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
+                            OutlinedButton(shape = RectangleShape, onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
                             Spacer(Modifier.weight(1f))
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = RectangleShape, onClick = {
                                 val extracted = mutableListOf<Node>()
                                 fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
                                     val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
@@ -5405,14 +5412,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
                         if (currentTargetPkg == null) {
                             val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
-                            items(filteredPkgs) { pkg -> OutlinedButton(onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                            items(filteredPkgs) { pkg -> OutlinedButton(shape = RectangleShape, onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
                         } else {
                             val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
-                            items(filteredNodes) { node -> OutlinedButton(onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                            items(filteredNodes) { node -> OutlinedButton(shape = RectangleShape, onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
                         }
                     }
                 }
-            }, confirmButton = {}, dismissButton = { OutlinedButton(onClick = { showTransferDialog = false }) { Text("Cancel") } }
+            }, confirmButton = {}, dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showTransferDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -5420,8 +5427,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
             text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
-            confirmButton = { OutlinedButton(onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
-            dismissButton = { OutlinedButton(onClick = { showPasteDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showPasteDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -5429,8 +5436,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
             text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, label = { Text("Enter new name") }, singleLine = true) },
-            confirmButton = { OutlinedButton(onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
-            dismissButton = { OutlinedButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (renameText.isNotBlank() && renameTargetId != null) { if (isRenamingCollection) packages.find { it.id == renameTargetId }?.title = renameText else packages.forEach { renameNode(it.nodes, renameTargetId!!, renameText) }; saveData(); showRenameDialog = false; selectionMode = false; selectedNodeIds = emptySet() } }) { Text("Save") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showRenameDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -5440,7 +5447,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = {
                 Column {
                     OutlinedTextField(value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true)
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = RectangleShape, onClick = {
                         templateTargetIsRoot = false
                         templateTargetPackageId = selectedPkg?.id
                         templateTargetParentNodeId = currentPath.lastOrNull()?.id
@@ -5449,8 +5456,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }) { Text("Use a template…") }
                 }
             },
-            confirmButton = { OutlinedButton(onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
-            dismissButton = { OutlinedButton(onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -5465,7 +5472,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    OutlinedTextField(
+                    OutlinedTextField(shape = RectangleShape, 
                         value = saveTemplateName,
                         onValueChange = { saveTemplateName = it.take(60) },
                         label = { Text("Template name") },
@@ -5475,13 +5482,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = saveTemplateName.isNotBlank(),
                     onClick = { saveCurrentItemAsTemplate(saveTemplateName) }
                 ) { Text("Save template") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showSaveTemplateDialog = false }) { Text("Cancel") }
+                OutlinedButton(shape = RectangleShape, onClick = { showSaveTemplateDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -5536,7 +5543,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             },
             confirmButton = {
                 if (report.hasIssues) {
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = RectangleShape, onClick = {
                         val brokenLinkIds = report.brokenContentLinkIds
                         val brokenRelationshipIds = report.brokenRelationshipIds
                         var removedLinks = 0
@@ -5571,12 +5578,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         ).show()
                     }) { Text("Repair links") }
                 } else {
-                    OutlinedButton(onClick = { showLinkIntegrityDialog = false }) { Text("Done") }
+                    OutlinedButton(shape = RectangleShape, onClick = { showLinkIntegrityDialog = false }) { Text("Done") }
                 }
             },
             dismissButton = {
                 if (report.hasIssues) {
-                    OutlinedButton(onClick = { showLinkIntegrityDialog = false }) { Text("Cancel") }
+                    OutlinedButton(shape = RectangleShape, onClick = { showLinkIntegrityDialog = false }) { Text("Cancel") }
                 }
             }
         )
@@ -5632,13 +5639,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    OutlinedButton(onClick = {
+                                    OutlinedButton(shape = RectangleShape, onClick = {
                                         templateRenameTargetId = template.id
                                         templateRenameDraft = template.name
                                         showTemplateManagerDialog = false
                                         showTemplateRenameDialog = true
                                     }) { Text("Rename") }
-                                    OutlinedButton(
+                                    OutlinedButton(shape = RectangleShape, 
                                         onClick = {
                                             templateDeleteTargetId = template.id
                                             showTemplateManagerDialog = false
@@ -5654,7 +5661,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showTemplateManagerDialog = false }) { Text("Done") }
+                OutlinedButton(shape = RectangleShape, onClick = { showTemplateManagerDialog = false }) { Text("Done") }
             }
         )
     }
@@ -5670,7 +5677,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             },
             title = { Text("Rename template") },
             text = {
-                OutlinedTextField(
+                OutlinedTextField(shape = RectangleShape, 
                     value = templateRenameDraft,
                     onValueChange = { templateRenameDraft = it.take(60) },
                     label = { Text("Template name") },
@@ -5679,7 +5686,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = template != null && templateRenameDraft.isNotBlank(),
                     onClick = {
                         templateRenameTargetId?.let { renameItemTemplate(it, templateRenameDraft) }
@@ -5687,7 +5694,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) { Text("Save") }
             },
             dismissButton = {
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = RectangleShape, onClick = {
                     showTemplateRenameDialog = false
                     templateRenameTargetId = null
                     templateRenameDraft = ""
@@ -5712,14 +5719,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = template != null,
                     onClick = { templateDeleteTargetId?.let { deleteItemTemplate(it) } },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete template") }
             },
             dismissButton = {
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = RectangleShape, onClick = {
                     showTemplateDeleteDialog = false
                     templateDeleteTargetId = null
                     showTemplateManagerDialog = true
@@ -5768,7 +5775,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showTemplatePickerDialog = false }) { Text("Close") }
+                OutlinedButton(shape = RectangleShape, onClick = { showTemplatePickerDialog = false }) { Text("Close") }
             }
         )
     }
@@ -5779,7 +5786,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             onDismissRequest = { showApplyTemplateDialog = false; pendingTemplateId = null },
             title = { Text("Create from template") },
             text = {
-                OutlinedTextField(
+                OutlinedTextField(shape = RectangleShape, 
                     value = newTemplateItemTitle,
                     onValueChange = { newTemplateItemTitle = it.take(120) },
                     label = { Text("New item name") },
@@ -5788,13 +5795,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 )
             },
             confirmButton = {
-                OutlinedButton(
+                OutlinedButton(shape = RectangleShape, 
                     enabled = chosenTemplate != null && newTemplateItemTitle.isNotBlank(),
                     onClick = { chosenTemplate?.let { createItemFromTemplate(it, newTemplateItemTitle) } }
                 ) { Text("Create") }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showApplyTemplateDialog = false; pendingTemplateId = null }) { Text("Cancel") }
+                OutlinedButton(shape = RectangleShape, onClick = { showApplyTemplateDialog = false; pendingTemplateId = null }) { Text("Cancel") }
             }
         )
     }
@@ -5805,7 +5812,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             text = {
                 Column {
                     OutlinedTextField(value = newCollectionTitle, onValueChange = { newCollectionTitle = it }, label = { Text("Item name") }, singleLine = true)
-                    OutlinedButton(onClick = {
+                    OutlinedButton(shape = RectangleShape, onClick = {
                         templateTargetIsRoot = true
                         templateTargetPackageId = null
                         templateTargetParentNodeId = null
@@ -5814,15 +5821,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }) { Text("Use a template…") }
                 }
             },
-            confirmButton = { OutlinedButton(onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle, lastEditedAt = System.currentTimeMillis()); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
-            dismissButton = { OutlinedButton(onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
+            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (isEditMode && newCollectionTitle.isNotBlank()) { packages = packages + LibraryPackage(title = newCollectionTitle, lastEditedAt = System.currentTimeMillis()); saveData(); newCollectionTitle = ""; showAddCollectionDialog = false } }) { Text("Create") } },
+            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showAddCollectionDialog = false }) { Text("Cancel") } }
         )
     }
 }
 
 @Composable
 fun CustomThemeSwitch(isDarkMode: Boolean, onToggle: (Boolean) -> Unit) {
-    OutlinedButton(
+    OutlinedButton(shape = RectangleShape, 
         onClick = { onToggle(!isDarkMode) },
         contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
