@@ -3413,7 +3413,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 .padding(horizontal = 0.dp)
         ) {
             if (selectedPkgId == null || selectedPkg == null) {
-                Spacer(Modifier.height(16.dp))
                 if (isEditMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
