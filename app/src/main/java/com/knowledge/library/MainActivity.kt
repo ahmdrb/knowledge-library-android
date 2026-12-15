@@ -997,13 +997,8 @@ data class Node(
             .put("id", id)
             .put("title", title)
             .put("isMarked", isMarked)
-            .put("lastOpenedAt", lastOpenedAt)
-            .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
-            .put("isArchived", isArchived)
-            .put("isDeleted", isDeleted)
-            .put("deletedAt", deletedAt)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1061,8 +1056,8 @@ data class Node(
                 title = obj.optString("title", "Untitled"),
                 nodes = childNodes,
                 isMarked = obj.optBoolean("isMarked", false),
-                lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
-                lastEditedAt = obj.optLong("lastEditedAt", 0L),
+                lastOpenedAt = 0L,
+                lastEditedAt = 0L,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
                 customFields = fields,
@@ -1071,9 +1066,9 @@ data class Node(
                 contentImages = contentImages,
                 contentFiles = contentFiles,
                 tags = tags,
-                isArchived = obj.optBoolean("isArchived", false),
-                isDeleted = obj.optBoolean("isDeleted", false),
-                deletedAt = obj.optLong("deletedAt", 0L)
+                isArchived = false,
+                isDeleted = false,
+                deletedAt = 0L
             )
         }
     }
@@ -1103,13 +1098,8 @@ data class LibraryPackage(
             .put("id", id)
             .put("title", title)
             .put("isMarked", isMarked)
-            .put("lastOpenedAt", lastOpenedAt)
-            .put("lastEditedAt", lastEditedAt)
             .put("subtitle", subtitle)
             .put("content", content)
-            .put("isArchived", isArchived)
-            .put("isDeleted", isDeleted)
-            .put("deletedAt", deletedAt)
         val arr = JSONArray()
         nodes.forEach { arr.put(it.toJson()) }
         val fields = JSONObject()
@@ -1166,8 +1156,8 @@ data class LibraryPackage(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 title = obj.optString("title", "Untitled Item"),
                 isMarked = obj.optBoolean("isMarked", false),
-                lastOpenedAt = obj.optLong("lastOpenedAt", 0L),
-                lastEditedAt = obj.optLong("lastEditedAt", 0L),
+                lastOpenedAt = 0L,
+                lastEditedAt = 0L,
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
@@ -1177,9 +1167,9 @@ data class LibraryPackage(
                 contentImages = contentImages,
                 contentFiles = contentFiles,
                 tags = tags,
-                isArchived = obj.optBoolean("isArchived", false),
-                isDeleted = obj.optBoolean("isDeleted", false),
-                deletedAt = obj.optLong("deletedAt", 0L)
+                isArchived = false,
+                isDeleted = false,
+                deletedAt = 0L
             )
         }
     }
@@ -1316,24 +1306,12 @@ data class SearchResult(
     val pkg: LibraryPackage,
     val ancestorIds: List<String>,
     val pathNames: List<String>,
-    val isStarred: Boolean = false,
-    val lastOpenedAt: Long = 0L,
-    val lastEditedAt: Long = 0L
-)
-
-data class UpdatedItemResult(
-    val reference: ItemReference,
-    val lastEditedAt: Long
+    val isStarred: Boolean = false
 )
 
 data class BacklinkResult(
     val reference: ItemReference,
     val phrases: List<String>
-)
-
-data class RecentItemResult(
-    val reference: ItemReference,
-    val lastOpenedAt: Long
 )
 
 
@@ -1595,12 +1573,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
-    var showRecentOnly by remember { mutableStateOf(false) }
-    var showRecentlyEditedOnly by remember { mutableStateOf(false) }
-    var showArchivedOnly by remember { mutableStateOf(false) }
-    var showTrashOnly by remember { mutableStateOf(false) }
-    var trashDeleteTargetId by remember { mutableStateOf<String?>(null) }
-    var showEmptyTrashDialog by remember { mutableStateOf(false) }
+    var showPermanentDeleteDialog by remember { mutableStateOf(false) }
+    var pendingPermanentDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var deleteReturnsToWorkspace by remember { mutableStateOf(false) }
     var selectedTagFilter by remember { mutableStateOf<String?>(null) }
     var showTagBrowserDialog by remember { mutableStateOf(false) }
     var showTagManagerDialog by remember { mutableStateOf(false) }
@@ -1612,81 +1587,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var searchFilterPkgId by remember { mutableStateOf<String?>(null) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var filterSearchQuery by remember { mutableStateOf("") }
-
-    val recentResults = remember(refreshCounter, packages, itemReferences) {
-        val results = mutableListOf<RecentItemResult>()
-        packages.forEach { pkg ->
-            if (pkg.isArchived || pkg.isDeleted) return@forEach
-            if (pkg.lastOpenedAt > 0L) {
-                results.add(
-                    RecentItemResult(
-                        ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title),
-                        pkg.lastOpenedAt
-                    )
-                )
-            }
-            fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
-                nodes.forEach { node ->
-                    if (node.isArchived || node.isDeleted) return@forEach
-                    if (node.lastOpenedAt > 0L) {
-                        val names = parentNames + node.title
-                        results.add(
-                            RecentItemResult(
-                                ItemReference(
-                                    node.id,
-                                    node.title,
-                                    pkg.id,
-                                    ancestors + node.id,
-                                    names.joinToString(" / ")
-                                ),
-                                node.lastOpenedAt
-                            )
-                        )
-                    }
-                    traverse(node.nodes, ancestors + node.id, parentNames + node.title)
-                }
-            }
-            traverse(pkg.nodes, emptyList(), listOf(pkg.title))
-        }
-        results.sortedByDescending { it.lastOpenedAt }.take(40)
-    }
-    
-    val recentlyEditedResults = remember(refreshCounter, packages, itemReferences) {
-        val results = mutableListOf<UpdatedItemResult>()
-        packages.forEach { pkg ->
-            if (pkg.isArchived || pkg.isDeleted) return@forEach
-            if (pkg.lastEditedAt > 0L) {
-                results.add(
-                    UpdatedItemResult(
-                        ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title),
-                        pkg.lastEditedAt
-                    )
-                )
-            }
-            fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
-                nodes.forEach { node ->
-                    if (node.isArchived || node.isDeleted) return@forEach
-                    if (node.lastEditedAt > 0L) {
-                        results.add(
-                            UpdatedItemResult(
-                                ItemReference(
-                                    node.id,
-                                    node.title,
-                                    pkg.id,
-                                    ancestors + node.id,
-                                    (parentNames + node.title).joinToString(" / ")
-                                ),
-                                node.lastEditedAt
-                            )
-                        )
-                    }
-                    traverse(node.nodes, ancestors + node.id, parentNames + node.title)
-                }
-            }
-            traverse(pkg.nodes, emptyList(), listOf(pkg.title))
-        }
-        results.sortedByDescending { it.lastEditedAt }.take(40)
-    }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
@@ -1852,57 +1752,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
-    val archivedResults = remember(packages) {
-        val results = mutableListOf<SearchResult>()
-        packages.forEach { pkg ->
-            if (pkg.isDeleted) return@forEach
-            if (pkg.isArchived) {
-                results.add(SearchResult(
-                    itemId = pkg.id, title = pkg.title, pkg = pkg,
-                    ancestorIds = emptyList(), pathNames = listOf(pkg.title)
-                ))
-            } else {
-                fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
-                    nodes.forEach { node ->
-                        if (node.isDeleted) return@forEach
-                        if (node.isArchived) {
-                            results.add(SearchResult(
-                                itemId = node.id, title = node.title, pkg = pkg,
-                                ancestorIds = ancestors, pathNames = parentNames
-                            ))
-                        } else {
-                            traverse(node.nodes, ancestors + node.id, parentNames + node.title)
-                        }
-                    }
-                }
-                traverse(pkg.nodes, emptyList(), listOf(pkg.title))
-            }
-        }
-        results
-    }
-
-    val deletedResults = remember(packages) {
-        val results = mutableListOf<SearchResult>()
-        packages.forEach { pkg ->
-            if (pkg.isDeleted) {
-                results.add(SearchResult(itemId = pkg.id, title = pkg.title, pkg = pkg, ancestorIds = emptyList(), pathNames = listOf(pkg.title)))
-            } else {
-                fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
-                    nodes.forEach { node ->
-                        if (node.isDeleted) {
-                            results.add(SearchResult(itemId = node.id, title = node.title, pkg = pkg, ancestorIds = ancestors, pathNames = parentNames))
-                        } else if (!node.isArchived) {
-                            traverse(node.nodes, ancestors + node.id, parentNames + node.title)
-                        }
-                    }
-                }
-                if (!pkg.isArchived) traverse(pkg.nodes, emptyList(), listOf(pkg.title))
-            }
-        }
-        results
-    }
-
-    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly, showRecentOnly, showRecentlyEditedOnly) {
+    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -1968,12 +1818,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
                 traverse(pkg.nodes, pkg, emptyList(), listOf(pkg.title))
             }
-            when {
-                showStarredOnly -> results.filter { it.isStarred }
-                showRecentOnly -> results.filter { it.lastOpenedAt > 0L }
-                showRecentlyEditedOnly -> results.filter { it.lastEditedAt > 0L }
-                else -> results
-            }
+            if (showStarredOnly) results.filter { it.isStarred } else results
         }
     }
 
@@ -2073,15 +1918,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     fun saveData(markAsEdited: Boolean = true) {
-        if (markAsEdited) {
-            val editedAt = System.currentTimeMillis()
-            val currentNode = currentPath.lastOrNull()
-            if (currentNode != null) {
-                currentNode.lastEditedAt = editedAt
-            } else {
-                selectedPkg?.lastEditedAt = editedAt
-            }
-        }
         val arr = JSONArray()
         packages.forEach { arr.put(it.toJson()) }
         activeWorkspaceId?.let { id ->
@@ -2472,96 +2308,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         } catch (e: Throwable) {
             Toast.makeText(context, e.message ?: "Could not create item from template", Toast.LENGTH_LONG).show()
         }
-    }
-
-    fun markItemOpened(itemId: String) {
-        val openedAt = System.currentTimeMillis()
-        val pkg = packages.firstOrNull { it.id == itemId }
-        if (pkg != null) {
-            pkg.lastOpenedAt = openedAt
-            saveData(markAsEdited = false)
-            return
-        }
-        for (owner in packages) {
-            val node = findNode(owner.nodes, itemId)
-            if (node != null) {
-                node.lastOpenedAt = openedAt
-                saveData(markAsEdited = false)
-                return
-            }
-        }
-    }
-
-    fun setItemArchived(itemId: String, archived: Boolean): Boolean {
-        val root = packages.firstOrNull { it.id == itemId }
-        if (root != null) {
-            root.isArchived = archived
-            saveData(markAsEdited = false)
-            return true
-        }
-        packages.forEach { owner ->
-            val node = findNode(owner.nodes, itemId)
-            if (node != null) {
-                node.isArchived = archived
-                saveData(markAsEdited = false)
-                return true
-            }
-        }
-        return false
-    }
-
-    fun setItemDeleted(itemId: String, deleted: Boolean): Boolean {
-        val root = packages.firstOrNull { it.id == itemId }
-        val timestamp = if (deleted) System.currentTimeMillis() else 0L
-        if (root != null) {
-            root.isDeleted = deleted
-            root.deletedAt = timestamp
-            saveData(markAsEdited = false)
-            return true
-        }
-        packages.forEach { owner ->
-            val node = findNode(owner.nodes, itemId)
-            if (node != null) {
-                node.isDeleted = deleted
-                node.deletedAt = timestamp
-                saveData(markAsEdited = false)
-                return true
-            }
-        }
-        return false
-    }
-
-    fun restoreAllDeletedItems(): Int {
-        var restoredCount = 0
-
-        fun restoreNodeBranch(node: Node) {
-            if (node.isDeleted) restoredCount++
-            node.isDeleted = false
-            node.deletedAt = 0L
-            node.nodes.forEach { child -> restoreNodeBranch(child) }
-        }
-
-        packages.forEach { pkg ->
-            if (pkg.isDeleted) {
-                restoredCount++
-                pkg.isDeleted = false
-                pkg.deletedAt = 0L
-                pkg.nodes.forEach { child -> restoreNodeBranch(child) }
-            } else if (!pkg.isArchived) {
-                fun restoreVisibleBranches(nodes: List<Node>) {
-                    nodes.forEach { node ->
-                        when {
-                            node.isDeleted -> restoreNodeBranch(node)
-                            !node.isArchived -> restoreVisibleBranches(node.nodes)
-                        }
-                    }
-                }
-                restoreVisibleBranches(pkg.nodes)
-            }
-        }
-
-        if (restoredCount > 0) saveData(markAsEdited = false)
-        return restoredCount
     }
 
     fun permanentlyDeleteItem(itemId: String): Boolean {
