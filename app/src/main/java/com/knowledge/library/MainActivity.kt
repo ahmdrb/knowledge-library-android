@@ -1554,11 +1554,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val itemReferences = remember(packages) {
         val refs = mutableListOf<ItemReference>()
         packages.forEach { pkg ->
-            if (pkg.isDeleted) return@forEach
             refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
             fun addNested(nodes: List<Node>, parentPath: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
-                    if (node.isDeleted) return@forEach
                     val path = parentPath + node.id
                     val names = parentNames + node.title
                     refs.add(ItemReference(node.id, node.title, pkg.id, path, names.joinToString(" / ")))
@@ -1600,7 +1598,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var newCollectionTitle by remember { mutableStateOf("") }
     var showHomeActionsMenu by remember { mutableStateOf(false) }
     var showHomeSortMenu by remember { mutableStateOf(false) }
-    var homeSortOrder by remember { mutableStateOf(prefs.getString("home_sort_order", "custom") ?: "custom") }
+    var homeSortOrder by remember { mutableStateOf((prefs.getString("home_sort_order", "custom") ?: "custom").takeIf { it in setOf("custom", "title_asc", "title_desc") } ?: "custom") }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -1619,7 +1617,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val starredResults = remember(packages, searchFilterPkgId) {
         val results = mutableListOf<SearchResult>()
         packages.forEach { pkg ->
-            if (pkg.isArchived || pkg.isDeleted) return@forEach
             if (pkg.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                 results.add(
                     SearchResult(
@@ -1634,7 +1631,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                 nodes.forEach { node ->
-                    if (node.isArchived || node.isDeleted) return@forEach
                     if (node.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
                         results.add(
                             SearchResult(
@@ -1667,11 +1663,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 }
         }
         packages.forEach { pkg ->
-            if (pkg.isArchived || pkg.isDeleted) return@forEach
             countTags(pkg.tags)
             fun traverse(nodes: List<Node>) {
                 nodes.forEach { node ->
-                    if (node.isArchived || node.isDeleted) return@forEach
                     countTags(node.tags)
                     traverse(node.nodes)
                 }
@@ -1711,8 +1705,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         else {
             val results = mutableListOf<SearchResult>()
             packages.forEach { pkg ->
-                if (pkg.isArchived || pkg.isDeleted) return@forEach
-                if (pkg.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
+                    if (pkg.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                     results.add(
                         SearchResult(
                             itemId = pkg.id,
@@ -1721,15 +1714,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             ancestorIds = emptyList(),
                             pathNames = listOf(pkg.title),
                             isStarred = pkg.isMarked,
-                            lastOpenedAt = pkg.lastOpenedAt,
-                            lastEditedAt = pkg.lastEditedAt
                         )
                     )
                 }
                 fun traverse(nodes: List<Node>, ancestors: List<String>, parentNames: List<String>) {
                     nodes.forEach { node ->
-                        if (node.isArchived || node.isDeleted) return@forEach
-                        if (node.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
+                            if (node.tags.any { it.equals(selectedTag, ignoreCase = true) }) {
                             results.add(
                                 SearchResult(
                                     itemId = node.id,
@@ -1738,8 +1728,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     ancestorIds = ancestors,
                                     pathNames = parentNames,
                                     isStarred = node.isMarked,
-                                    lastOpenedAt = node.lastOpenedAt,
-                                    lastEditedAt = node.lastEditedAt
                                 )
                             )
                         }
@@ -1775,7 +1763,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
             fun traverse(nodes: List<Node>, pkg: LibraryPackage, ancestors: List<String>, pathNames: List<String>) {
                 for (node in nodes) {
-                    if (node.isArchived || node.isDeleted) continue
                     if (itemMatches(node.title, node.subtitle, node.content, node.customFields, node.tags)) {
                         results.add(
                             SearchResult(
@@ -1801,8 +1788,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
 
             packagesToSearch.forEach { pkg ->
-                if (pkg.isArchived || pkg.isDeleted) return@forEach
-                if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags)) {
+                    if (itemMatches(pkg.title, pkg.subtitle, pkg.content, pkg.customFields, pkg.tags)) {
                     results.add(
                         SearchResult(
                             itemId = pkg.id,
@@ -1811,8 +1797,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             ancestorIds = emptyList(),
                             pathNames = listOf(pkg.title),
                             isStarred = pkg.isMarked,
-                            lastOpenedAt = pkg.lastOpenedAt,
-                            lastEditedAt = pkg.lastEditedAt
                         )
                     )
                 }
@@ -1998,10 +1982,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         searchQuery = ""
         searchFilterPkgId = null
         showStarredOnly = false
-        showRecentOnly = false
-        showRecentlyEditedOnly = false
-        showArchivedOnly = false
-        showTrashOnly = false
         selectionMode = false
         selectedNodeIds = emptySet()
     }
@@ -2379,7 +2359,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     fun openItemReference(reference: ItemReference) {
-        markItemOpened(reference.id)
+
         selectedPkgId = reference.packageId
         currentPathIds = reference.nodePathIds
         searchQuery = ""
@@ -3087,8 +3067,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 )
                 if (selectedPkgId != null && selectedPkg != null) {
-                    val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
-                    val currentItemDeleted = currentPath.lastOrNull()?.isDeleted ?: selectedPkg.isDeleted
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3115,8 +3093,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         id = copiedNode.id,
                                         title = copiedNode.title,
                                         isMarked = copiedNode.isMarked,
-                                        lastOpenedAt = copiedNode.lastOpenedAt,
-                                        lastEditedAt = copiedNode.lastEditedAt,
                                         nodes = copiedNode.nodes,
                                         subtitle = copiedNode.subtitle,
                                         content = copiedNode.content,
@@ -3125,10 +3101,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         contentFormats = copiedNode.contentFormats,
                                         contentImages = copiedNode.contentImages,
                                         contentFiles = copiedNode.contentFiles,
-                                        tags = copiedNode.tags,
-                                        isArchived = copiedNode.isArchived,
-                                        isDeleted = copiedNode.isDeleted,
-                                        deletedAt = copiedNode.deletedAt
+                                        tags = copiedNode.tags
                                     )
                                 }
                                 val includedIds = mutableSetOf(exportItem.id)
@@ -3160,46 +3133,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         )
                         FlatToolbarAction(
-                            label = if (currentItemDeleted) "Restore" else "Delete",
+                            label = "Delete",
                             modifier = Modifier.weight(1f),
                             drawSeparator = true,
-                            color = if (currentItemDeleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.error,
                             onClick = {
                                 val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                setItemDeleted(itemId, !currentItemDeleted)
-                                selectedPkgId = null
-                                currentPathIds = emptyList()
-                                selectionMode = false
-                                selectedNodeIds = emptySet()
-                                if (currentItemDeleted) {
-                                    showTrashOnly = true
-                                    Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
-                                }
+                                pendingPermanentDeleteIds = setOf(itemId)
+                                deleteReturnsToWorkspace = true
+                                showPermanentDeleteDialog = true
                             }
                         )
-                        if (!currentItemDeleted) {
-                            FlatToolbarAction(
-                                label = if (currentItemArchived) "Restore" else "Archive",
-                                modifier = Modifier.weight(1f),
-                                drawSeparator = true,
-                                onClick = {
-                                    val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                    val archived = !currentItemArchived
-                                    setItemArchived(itemId, archived)
-                                    selectedPkgId = null
-                                    currentPathIds = emptyList()
-                                    selectionMode = false
-                                    selectedNodeIds = emptySet()
-                                    Toast.makeText(
-                                        context,
-                                        if (archived) "Item archived" else "Item restored",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            )
-                        }
                         FlatToolbarAction(
                             label = "Duplicate",
                             modifier = Modifier.weight(1f),
@@ -3232,81 +3176,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
                             }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
 
-                            OutlinedButton(shape = RectangleShape, 
-                                enabled = selectedNodeIds.isNotEmpty(),
-                                onClick = {
-                                    val idsToArchive = selectedNodeIds.toSet()
-                                    var archivedCount = 0
-                                    fun archiveSelected(nodes: List<Node>) {
-                                        nodes.forEach { node ->
-                                            if (node.id in idsToArchive && !node.isArchived) {
-                                                node.isArchived = true
-                                                archivedCount++
-                                            }
-                                            archiveSelected(node.nodes)
-                                        }
-                                    }
-                                    packages.forEach { pkg ->
-                                        archiveSelected(pkg.nodes)
-                                    }
-                                    saveData(markAsEdited = false)
-                                    selectionMode = false
-                                    selectedNodeIds = emptySet()
-                                    scope.launch {
-                                        val result = snackbarHostState.showSnackbar(
-                                            "$archivedCount " + if (archivedCount == 1) "item archived" else "items archived",
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Short
-                                        )
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            fun undoArchive(nodes: List<Node>) {
-                                                nodes.forEach { node ->
-                                                    if (node.id in idsToArchive) node.isArchived = false
-                                                    undoArchive(node.nodes)
-                                                }
-                                            }
-                                            packages.forEach { pkg -> undoArchive(pkg.nodes) }
-                                            saveData(markAsEdited = false)
-                                        }
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) { Text("Archive", fontSize = 13.sp) }
-
                             OutlinedButton(shape = RectangleShape, onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
                             
-                            OutlinedButton(shape = RectangleShape, onClick = {
-                                val idsToDelete = selectedNodeIds.toSet()
-                                val count = idsToDelete.size
-                                fun markDeleted(nodes: List<Node>) {
-                                    nodes.forEach { node ->
-                                        if (idsToDelete.contains(node.id)) {
-                                            node.isDeleted = true
-                                            node.deletedAt = System.currentTimeMillis()
-                                        }
-                                        markDeleted(node.nodes)
-                                    }
-                                }
-                                packages.forEach { pkg -> markDeleted(pkg.nodes) }
-                                saveData(markAsEdited = false)
-                                selectionMode = false
-                                selectedNodeIds = emptySet()
-                                scope.launch {
-                                    if (snackbarHostState.showSnackbar("$count moved to Trash", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                                        fun restore(nodes: List<Node>) {
-                                            nodes.forEach { node ->
-                                                if (idsToDelete.contains(node.id)) {
-                                                    node.isDeleted = false
-                                                    node.deletedAt = 0L
-                                                }
-                                                restore(node.nodes)
-                                            }
-                                        }
-                                        packages.forEach { pkg -> restore(pkg.nodes) }
-                                        saveData(markAsEdited = false)
-                                    }
-                                }
-                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                onClick = {
+                                    pendingPermanentDeleteIds = selectedNodeIds.toSet()
+                                    deleteReturnsToWorkspace = false
+                                    showPermanentDeleteDialog = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                             OutlinedButton(shape = RectangleShape, onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
                         }
                     }
@@ -3428,104 +3308,61 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .horizontalScroll(rememberScrollState())
                     ) {
                         FlatFilterOption(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && selectedTagFilter == null && !showArchivedOnly && !showTrashOnly,
-                            onClick = { searchScope = "all"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
+                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && selectedTagFilter == null,
+                            onClick = {
+                                searchScope = "all"
+                                searchFilterPkgId = null
+                                showStarredOnly = false
+                                selectedTagFilter = null
+                            },
                             label = { Text("All") }
                         )
-                        FlatFilterOption(selected = searchFilterPkgId != null, onClick = { showArchivedOnly = false; showTrashOnly = false; selectedTagFilter = null; filterSearchQuery = ""; showFilterDialog = true }, label = { Row(verticalAlignment = Alignment.CenterVertically) { Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items"); if (searchFilterPkgId != null) Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null }) else Text(" ▼") } })
                         FlatFilterOption(
-                            selected = searchScope == "concepts" && !showStarredOnly && !showRecentOnly && !showRecentlyEditedOnly && !showArchivedOnly,
-                            onClick = { searchScope = "concepts"; searchFilterPkgId = null; showStarredOnly = false; showRecentOnly = false; showRecentlyEditedOnly = false; selectedTagFilter = null; showArchivedOnly = false; showTrashOnly = false },
+                            selected = searchFilterPkgId != null,
+                            onClick = {
+                                selectedTagFilter = null
+                                filterSearchQuery = ""
+                                showFilterDialog = true
+                            },
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items")
+                                    if (searchFilterPkgId != null) {
+                                        Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null })
+                                    } else {
+                                        Text(" ▼")
+                                    }
+                                }
+                            }
+                        )
+                        FlatFilterOption(
+                            selected = searchScope == "concepts" && !showStarredOnly && selectedTagFilter == null,
+                            onClick = {
+                                searchScope = "concepts"
+                                searchFilterPkgId = null
+                                showStarredOnly = false
+                                selectedTagFilter = null
+                            },
                             label = { Text("Items") }
                         )
                         FlatFilterOption(
                             selected = showStarredOnly,
                             onClick = {
                                 selectedTagFilter = null
-                                showArchivedOnly = false
-                                showTrashOnly = false
                                 showStarredOnly = !showStarredOnly
-                                if (showStarredOnly) {
-                                    showRecentOnly = false
-                                    showRecentlyEditedOnly = false
-                                }
-                                searchScope = "all"
+                                if (showStarredOnly) searchScope = "all"
                             },
                             label = { Text("★ Starred") }
                         )
                         FlatFilterOption(
-                            selected = showRecentOnly,
-                            onClick = {
-                                selectedTagFilter = null
-                                showArchivedOnly = false
-                                showTrashOnly = false
-                                showRecentOnly = !showRecentOnly
-                                if (showRecentOnly) {
-                                    showStarredOnly = false
-                                    showRecentlyEditedOnly = false
-                                }
-                                searchScope = "all"
-                            },
-                            label = { Text("Recently opened") }
-                        )
-                        FlatFilterOption(
-                            selected = showRecentlyEditedOnly,
-                            onClick = {
-                                selectedTagFilter = null
-                                showArchivedOnly = false
-                                showTrashOnly = false
-                                showRecentlyEditedOnly = !showRecentlyEditedOnly
-                                if (showRecentlyEditedOnly) {
-                                    showStarredOnly = false
-                                    showRecentOnly = false
-                                }
-                                searchScope = "all"
-                            },
-                            label = { Text("Recently edited") }
-                        )
-                        FlatFilterOption(
                             selected = selectedTagFilter != null,
-                            onClick = { showArchivedOnly = false; showTrashOnly = false; showTagBrowserDialog = true },
+                            onClick = { showTagBrowserDialog = true },
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(selectedTagFilter?.let { "#$it" } ?: "Tags")
-                                    if (selectedTagFilter != null) {
-                                        Text(" ✕", modifier = Modifier.clickable { selectedTagFilter = null })
-                                    }
+                                    if (selectedTagFilter != null) Text(" ✕", modifier = Modifier.clickable { selectedTagFilter = null })
                                 }
                             }
-                        )
-                        FlatFilterOption(
-                            selected = showArchivedOnly,
-                            onClick = {
-                                showArchivedOnly = !showArchivedOnly
-                                showTrashOnly = false
-                                if (showArchivedOnly) {
-                                    showStarredOnly = false
-                                    showRecentOnly = false
-                                    showRecentlyEditedOnly = false
-                                    selectedTagFilter = null
-                                    searchFilterPkgId = null
-                                    searchScope = "all"
-                                }
-                            },
-                            label = { Text("Archived") }
-                        )
-                        FlatFilterOption(
-                            selected = showTrashOnly,
-                            onClick = {
-                                showTrashOnly = !showTrashOnly
-                                if (showTrashOnly) {
-                                    showArchivedOnly = false
-                                    showStarredOnly = false
-                                    showRecentOnly = false
-                                    showRecentlyEditedOnly = false
-                                    selectedTagFilter = null
-                                    searchFilterPkgId = null
-                                    searchScope = "all"
-                                }
-                            },
-                            label = { Text("Trash") }
                         )
                     }
                     Row(
@@ -3553,162 +3390,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                if (showArchivedOnly) {
-                    val visibleArchived = archivedResults.filter { result ->
-                        searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
-                            result.pathNames.joinToString(" > ").contains(searchQuery, ignoreCase = true)
-                    }
-                    if (visibleArchived.isEmpty()) {
-                        Text(
-                            if (searchQuery.isBlank()) "Your archive is empty." else "No archived items match '$searchQuery'.",
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            items(visibleArchived, key = { it.itemId }) { result ->
-                                FlatSection(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f).clickable {
-                                                val reference = ItemReference(
-                                                    id = result.itemId,
-                                                    title = result.title,
-                                                    packageId = result.pkg.id,
-                                                    nodePathIds = if (result.itemId == result.pkg.id) emptyList() else result.ancestorIds + result.itemId,
-                                                    breadcrumb = (result.pathNames + result.title).joinToString(" / ")
-                                                )
-                                                openItemReference(reference)
-                                                showArchivedOnly = false
-                                            }
-                                        ) {
-                                            Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                result.pathNames.joinToString(" > "),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        OutlinedButton(shape = RectangleShape, onClick = {
-                                            setItemArchived(result.itemId, false)
-                                            Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
-                                        }) { Text("Restore") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (showTrashOnly) {
-                    val visibleTrash = deletedResults.filter { result ->
-                        searchQuery.isBlank() || result.title.contains(searchQuery, ignoreCase = true) ||
-                            result.pathNames.joinToString(" > ").contains(searchQuery, ignoreCase = true)
-                    }
-                    if (visibleTrash.isEmpty()) {
-                        Text(
-                            if (searchQuery.isBlank()) "Trash is empty." else "No deleted items match '$searchQuery'.",
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${deletedResults.size} deleted ${if (deletedResults.size == 1) "item" else "items"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedButton(shape = RectangleShape, onClick = {
-                                    val restoredCount = restoreAllDeletedItems()
-                                    searchQuery = ""
-                                    Toast.makeText(
-                                        context,
-                                        if (restoredCount > 0) {
-                                            "Restored $restoredCount ${if (restoredCount == 1) "item" else "items"}"
-                                        } else {
-                                            "Nothing to restore"
-                                        },
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }) {
-                                    Text("Restore all")
-                                }
-                                OutlinedButton(shape = RectangleShape, onClick = { showEmptyTrashDialog = true }) {
-                                    Text("Empty Trash", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            items(visibleTrash, key = { it.itemId }) { result ->
-                                FlatSection(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f).clickable {
-                                                val reference = ItemReference(
-                                                    id = result.itemId,
-                                                    title = result.title,
-                                                    packageId = result.pkg.id,
-                                                    nodePathIds = if (result.itemId == result.pkg.id) emptyList() else result.ancestorIds + result.itemId,
-                                                    breadcrumb = (result.pathNames + result.title).joinToString(" / ")
-                                                )
-                                                openItemReference(reference)
-                                                showTrashOnly = false
-                                            }
-                                        ) {
-                                            Text(result.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                result.pathNames.joinToString(" > "),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            val deletedAt = if (result.itemId == result.pkg.id) result.pkg.deletedAt
-                                                else findNode(result.pkg.nodes, result.itemId)?.deletedAt ?: 0L
-                                            if (deletedAt > 0L) {
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(
-                                                    "Deleted " + android.text.format.DateUtils.getRelativeTimeSpanString(deletedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            OutlinedButton(shape = RectangleShape, onClick = {
-                                                setItemDeleted(result.itemId, false)
-                                                Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
-                                            }) { Text("Restore") }
-                                            OutlinedButton(shape = RectangleShape, onClick = { trashDeleteTargetId = result.itemId }) {
-                                                Text("Delete forever", color = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                } else if (searchQuery.isNotBlank()) {
+                if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
                     else {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(searchResults) { result ->
                                 FlatSection(modifier = Modifier.fillMaxWidth().clickable {
-                                    markItemOpened(result.itemId)
+
                                     selectedPkgId = result.pkg.id
                                     currentPathIds = if (result.itemId == result.pkg.id) {
                                         emptyList()
@@ -3749,7 +3437,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                             items(taggedResults, key = { it.itemId }) { result ->
                                 FlatSection(modifier = Modifier.fillMaxWidth().clickable {
-                                    markItemOpened(result.itemId)
+
                                     selectedPkgId = result.pkg.id
                                     currentPathIds = if (result.itemId == result.pkg.id) emptyList()
                                         else result.ancestorIds + result.itemId
@@ -3770,96 +3458,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                     }
-                } else if (showRecentOnly) {
-                    if (recentResults.isEmpty()) {
-                        Text(
-                            "Items you open will appear here.",
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            items(recentResults, key = { it.reference.id }) { result ->
-                                FlatSection(
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        openItemReference(result.reference)
-                                        showRecentOnly = false
-                                    }
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                                        Text(
-                                            result.reference.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            result.reference.breadcrumb,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(5.dp))
-                                        Text(
-                                            "Opened " + android.text.format.DateUtils.getRelativeTimeSpanString(
-                                                result.lastOpenedAt,
-                                                System.currentTimeMillis(),
-                                                android.text.format.DateUtils.MINUTE_IN_MILLIS
-                                            ).toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (showRecentlyEditedOnly) {
-                    if (recentlyEditedResults.isEmpty()) {
-                        Text(
-                            "Items you edit will appear here.",
-                            modifier = Modifier.padding(16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                            items(recentlyEditedResults, key = { it.reference.id }) { result ->
-                                FlatSection(
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        openItemReference(result.reference)
-                                        showRecentlyEditedOnly = false
-                                    }
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                                        Text(
-                                            result.reference.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            result.reference.breadcrumb,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(5.dp))
-                                        Text(
-                                            "Edited " + android.text.format.DateUtils.getRelativeTimeSpanString(
-                                                result.lastEditedAt,
-                                                System.currentTimeMillis(),
-                                                android.text.format.DateUtils.MINUTE_IN_MILLIS
-                                            ).toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 } else if (showStarredOnly) {
                     if (starredResults.isEmpty()) {
                         Text(
@@ -3872,7 +3470,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             items(starredResults, key = { it.itemId }) { result ->
                                 FlatSection(
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        markItemOpened(result.itemId)
+
                                         selectedPkgId = result.pkg.id
                                         currentPathIds = if (result.itemId == result.pkg.id) emptyList()
                                             else result.ancestorIds + result.itemId
@@ -3899,12 +3497,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }
                 } else {
-                    val filteredPackages = packages.filter { p -> !p.isArchived && !p.isDeleted && (searchFilterPkgId == null || p.id == searchFilterPkgId) }
+                    val filteredPackages = packages.filter { searchFilterPkgId == null || it.id == searchFilterPkgId }
                     val sortedPackages = when (homeSortOrder) {
                         "title_asc" -> filteredPackages.sortedBy { it.title.trim().lowercase() }
                         "title_desc" -> filteredPackages.sortedByDescending { it.title.trim().lowercase() }
-                        "edited" -> filteredPackages.sortedByDescending { it.lastEditedAt }
-                        "opened" -> filteredPackages.sortedByDescending { it.lastOpenedAt }
                         else -> filteredPackages
                     }
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -3927,8 +3523,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 when (homeSortOrder) {
                                     "title_asc" -> "A–Z"
                                     "title_desc" -> "Z–A"
-                                    "edited" -> "Recently updated"
-                                    "opened" -> "Recently opened"
                                     else -> "Custom order"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -3944,8 +3538,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 "custom" to "Custom order",
                                 "title_asc" to "Title: A–Z",
                                 "title_desc" to "Title: Z–A",
-                                "edited" to "Recently updated",
-                                "opened" to "Recently opened"
                             ).forEach { (value, label) ->
                                 DropdownMenuItem(
                                     text = {
@@ -3980,7 +3572,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clickable { markItemOpened(pkg.id); selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                                .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
                                                 .padding(vertical = 8.dp)
                                         ) {
                                             Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -3990,7 +3582,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                         val visibleChildCount = pkg.nodes.count { child ->
-                                            !child.isArchived && !child.isDeleted
+                                            true
                                         }
                                         if (visibleChildCount > 0) {
                                             Text(
@@ -4071,7 +3663,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val pageContentLinks = pageNode?.contentLinks ?: selectedPkg!!.contentLinks
                 val pageContentFormats = pageNode?.contentFormats ?: selectedPkg!!.contentFormats
                 val pageChildren = pageNode?.nodes ?: selectedPkg!!.nodes
-                val visiblePageChildren = pageChildren.filterNot { it.isArchived || it.isDeleted }
+                val visiblePageChildren = pageChildren
                 val currentPageItemId = pageNode?.id ?: selectedPkg!!.id
 
                 // Compose-owned drafts hold focus/cursor position while the model is autosaved.
@@ -4386,8 +3978,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                             searchQuery = ""
                                                             searchFilterPkgId = null
                                                             showStarredOnly = false
-                                                            showRecentOnly = false
-                                                            showRecentlyEditedOnly = false
                                                         }
                                                     },
                                                     label = { Text("#$tag") }
@@ -4829,7 +4419,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 if (selectionMode) {
                                     selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
                                 } else {
-                                    markItemOpened(node.id)
+
                                     currentPathIds = currentPathIds + node.id
                                 }
                             },
@@ -5248,8 +4838,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     searchQuery = ""
                                     searchFilterPkgId = null
                                     showStarredOnly = false
-                                    showRecentOnly = false
-                                    showRecentlyEditedOnly = false
                                 }
                             )
                         }
@@ -6165,9 +5753,7 @@ fun NodeRow(
     var offsetY by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     val isSelected = selectedNodeIds.contains(node.id)
-    val visibleChildCount = node.nodes.count { child ->
-        !child.isArchived && !child.isDeleted
-    }
+    val visibleChildCount = node.nodes.size
     val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
     Column(
