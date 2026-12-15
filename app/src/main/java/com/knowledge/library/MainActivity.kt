@@ -3581,9 +3581,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
-                                        val visibleChildCount = pkg.nodes.count { child ->
-                                            true
-                                        }
+                                        val visibleChildCount = pkg.nodes.size
                                         if (visibleChildCount > 0) {
                                             Text(
                                                 visibleChildCount.toString(),
@@ -4427,7 +4425,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 if (from in visiblePageChildren.indices && to in visiblePageChildren.indices) {
                                     val moved = visiblePageChildren[from]
                                     pageChildren.remove(moved)
-                                    val remainingVisible = pageChildren.filterNot { it.isArchived || it.isDeleted }
+                                    val remainingVisible = pageChildren
                                     val target = remainingVisible.getOrNull(to)
                                     val targetIndex = if (target != null) pageChildren.indexOf(target) else pageChildren.size
                                     pageChildren.add(targetIndex.coerceIn(0, pageChildren.size), moved)
@@ -4442,62 +4440,58 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
-    if (showEmptyTrashDialog) {
-        val itemCount = deletedResults.size
+    if (showPermanentDeleteDialog && pendingPermanentDeleteIds.isNotEmpty()) {
+        val deleteCount = pendingPermanentDeleteIds.size
         AlertDialog(
-            onDismissRequest = { showEmptyTrashDialog = false },
-            title = { Text("Empty Trash?") },
+            onDismissRequest = {
+                showPermanentDeleteDialog = false
+                pendingPermanentDeleteIds = emptySet()
+                deleteReturnsToWorkspace = false
+            },
+            title = {
+                Text(if (deleteCount == 1) "Delete item permanently?" else "Delete $deleteCount items permanently?")
+            },
             text = {
                 Text(
-                    "Permanently delete all $itemCount deleted ${if (itemCount == 1) "item" else "items"} and their nested items? Attachments used by other items will be kept. This cannot be undone."
+                    if (deleteCount == 1) {
+                        "This item and all of its nested items will be permanently deleted. This cannot be undone."
+                    } else {
+                        "These items and all of their nested items will be permanently deleted. This cannot be undone."
+                    }
                 )
             },
             confirmButton = {
-                OutlinedButton(shape = RectangleShape, 
+                OutlinedButton(
+                    shape = RectangleShape,
                     onClick = {
-                        val idsToDelete = deletedResults.map { it.itemId }
+                        val ids = pendingPermanentDeleteIds.toList()
                         var deletedCount = 0
-                        idsToDelete.forEach { id ->
-                            if (permanentlyDeleteItem(id)) deletedCount++
-                        }
-                        showEmptyTrashDialog = false
-                        searchQuery = ""
+                        ids.forEach { id -> if (permanentlyDeleteItem(id)) deletedCount++ }
+                        showPermanentDeleteDialog = false
+                        pendingPermanentDeleteIds = emptySet()
+                        selectionMode = false
+                        selectedNodeIds = emptySet()
+                        if (deleteReturnsToWorkspace) clearWorkspaceNavigation()
+                        deleteReturnsToWorkspace = false
                         Toast.makeText(
                             context,
-                            if (deletedCount > 0) "Trash emptied" else "Trash is already empty",
+                            if (deletedCount == 1) "Item permanently deleted"
+                            else "$deletedCount items permanently deleted",
                             Toast.LENGTH_SHORT
                         ).show()
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Empty Trash") }
+                ) { Text("Delete permanently") }
             },
             dismissButton = {
-                OutlinedButton(shape = RectangleShape, onClick = { showEmptyTrashDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (trashDeleteTargetId != null) {
-        val targetId = trashDeleteTargetId
-        AlertDialog(
-            onDismissRequest = { trashDeleteTargetId = null },
-            title = { Text("Delete permanently?") },
-            text = {
-                Text("This item and all of its nested items will be permanently deleted. Attachments that are not used elsewhere will also be removed. This cannot be undone.")
-            },
-            confirmButton = {
-                OutlinedButton(shape = RectangleShape, 
+                OutlinedButton(
+                    shape = RectangleShape,
                     onClick = {
-                        if (targetId != null && permanentlyDeleteItem(targetId)) {
-                            Toast.makeText(context, "Item permanently deleted", Toast.LENGTH_SHORT).show()
-                        }
-                        trashDeleteTargetId = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete forever") }
-            },
-            dismissButton = {
-                OutlinedButton(shape = RectangleShape, onClick = { trashDeleteTargetId = null }) { Text("Cancel") }
+                        showPermanentDeleteDialog = false
+                        pendingPermanentDeleteIds = emptySet()
+                        deleteReturnsToWorkspace = false
+                    }
+                ) { Text("Cancel") }
             }
         )
     }
@@ -4515,30 +4509,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
-                                Text("ACTIVE ITEMS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(overview.activeItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(52.dp)
-                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                            )
-                            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
-                                Text("ARCHIVED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(overview.archivedItems.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                    }
-                    WorkspaceOverviewStatRow("In Trash", overview.trashedItems.toString())
+                    WorkspaceOverviewStatRow("Items", overview.activeItems.toString())
                     WorkspaceOverviewStatRow("Top-level collections", overview.topLevelCollections.toString())
                     WorkspaceOverviewStatRow("Nested items", overview.nestedItems.toString())
                     WorkspaceOverviewStatRow("Starred items", overview.starredItems.toString())
@@ -4546,21 +4517,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     WorkspaceOverviewStatRow("Relationships", overview.relationships.toString())
                     WorkspaceOverviewStatRow("Saved templates", overview.templates.toString())
 
-                    if (overview.lastEditedAt > 0L) {
-                        Divider(color = MaterialTheme.colorScheme.surfaceVariant)
-                        Text("Last edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            android.text.format.DateUtils.getRelativeTimeSpanString(
-                                overview.lastEditedAt,
-                                System.currentTimeMillis(),
-                                android.text.format.DateUtils.MINUTE_IN_MILLIS
-                            ).toString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
                     Text(
-                        "Counts are limited to this workspace. Archived and trashed entries keep their nested content; attachments include active, archived, and trashed items.",
+                        "Counts are limited to this workspace.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -4871,7 +4829,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "Tags are managed across this entire workspace, including archived and deleted items.",
+                        "Tags are managed across this entire workspace.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -5819,15 +5777,12 @@ fun NodeRow(
 
 data class WorkspaceOverviewStats(
     val activeItems: Int = 0,
-    val archivedItems: Int = 0,
-    val trashedItems: Int = 0,
     val topLevelCollections: Int = 0,
     val nestedItems: Int = 0,
     val starredItems: Int = 0,
     val uniqueTags: Int = 0,
     val relationships: Int = 0,
-    val templates: Int = 0,
-    val lastEditedAt: Long = 0L
+    val templates: Int = 0
 )
 
 fun calculateWorkspaceStats(
@@ -5836,12 +5791,9 @@ fun calculateWorkspaceStats(
     templates: List<ItemTemplate>
 ): WorkspaceOverviewStats {
     var activeItems = 0
-    var archivedItems = 0
-    var trashedItems = 0
     var topLevelCollections = 0
     var nestedItems = 0
     var starredItems = 0
-    var lastEditedAt = 0L
     val tags = linkedSetOf<String>()
 
     fun collectTags(itemTags: List<String>) {
@@ -5850,51 +5802,30 @@ fun calculateWorkspaceStats(
             .forEach { tags.add(it.lowercase()) }
     }
 
-    fun collectNode(node: Node, parentArchived: Boolean, parentDeleted: Boolean) {
-        val deleted = parentDeleted || node.isDeleted
-        val archived = parentArchived || node.isArchived
-        if (node.isDeleted) trashedItems++
-        if (!deleted) {
-            if (archived) {
-                archivedItems++
-            } else {
-                activeItems++
-                nestedItems++
-                if (node.isMarked) starredItems++
-                collectTags(node.tags)
-            }
-        }
-        if (node.lastEditedAt > lastEditedAt) lastEditedAt = node.lastEditedAt
-        node.nodes.forEach { child -> collectNode(child, archived, deleted) }
+    fun collectNode(node: Node) {
+        activeItems++
+        nestedItems++
+        if (node.isMarked) starredItems++
+        collectTags(node.tags)
+        node.nodes.forEach { child -> collectNode(child) }
     }
 
     packages.forEach { pkg ->
-        if (pkg.isDeleted) trashedItems++
-        if (!pkg.isDeleted) {
-            if (pkg.isArchived) {
-                archivedItems++
-            } else {
-                activeItems++
-                topLevelCollections++
-                if (pkg.isMarked) starredItems++
-                collectTags(pkg.tags)
-            }
-        }
-        if (pkg.lastEditedAt > lastEditedAt) lastEditedAt = pkg.lastEditedAt
-        pkg.nodes.forEach { node -> collectNode(node, pkg.isArchived, pkg.isDeleted) }
+        activeItems++
+        topLevelCollections++
+        if (pkg.isMarked) starredItems++
+        collectTags(pkg.tags)
+        pkg.nodes.forEach { node -> collectNode(node) }
     }
 
     return WorkspaceOverviewStats(
         activeItems = activeItems,
-        archivedItems = archivedItems,
-        trashedItems = trashedItems,
         topLevelCollections = topLevelCollections,
         nestedItems = nestedItems,
         starredItems = starredItems,
         uniqueTags = tags.size,
         relationships = relationships.size,
-        templates = templates.size,
-        lastEditedAt = lastEditedAt
+        templates = templates.size
     )
 }
 
