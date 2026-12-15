@@ -2971,27 +2971,120 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                TopAppBar(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-                    title = {
-                        Box {
-                            TextButton(
-                                shape = RectangleShape,
-                                onClick = { showWorkspaceMenu = true },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        activeWorkspace?.name ?: "My Universe",
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                if (selectedPkgId == null || selectedPkg == null) {
+                    TopAppBar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                        title = {
+                            Box {
+                                TextButton(
+                                    shape = RectangleShape,
+                                    onClick = { showWorkspaceMenu = true },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            activeWorkspace?.name ?: "My Universe",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showWorkspaceMenu,
+                                    onDismissRequest = { showWorkspaceMenu = false }
+                                ) {
+                                    workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        showWorkspaceMenu = false
+                                                        switchWorkspace(workspace.id)
+                                                    },
+                                                    onLongClick = {
+                                                        if (isEditMode) {
+                                                            showWorkspaceMenu = false
+                                                            workspaceActionTargetId = workspace.id
+                                                            showWorkspaceActions = true
+                                                        }
+                                                    }
+                                                )
+                                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        ) {
+                                            Text(
+                                                workspace.name,
+                                                fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                    Divider()
+                                    DropdownMenuItem(
+                                        text = { Text("Workspace overview") },
+                                        onClick = {
+                                            showWorkspaceMenu = false
+                                            showWorkspaceOverview = true
+                                        }
                                     )
-                                    Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (isEditMode) {
+                                        Divider()
+                                        DropdownMenuItem(
+                                            text = { Text("New workspace") },
+                                            onClick = {
+                                                showWorkspaceMenu = false
+                                                newWorkspaceName = ""
+                                                showCreateWorkspaceDialog = true
+                                            }
+                                        )
+                                    }
                                 }
                             }
+                        },
+                        actions = {
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                onClick = {
+                                    val enteringEditMode = !isEditMode
+                                    isEditMode = enteringEditMode
+                                    if (!enteringEditMode) {
+                                        selectionMode = false
+                                        selectedNodeIds = emptySet()
+                                        showHomeActionsMenu = false
+                                        showAddCollectionDialog = false
+                                        showAddNodeDialog = false
+                                        showPasteDialog = false
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (isEditMode) "Done" else "Edit", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                    ) {
+                        FlatToolbarAction(
+                            label = "Home",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = true,
+                            onClick = { clearWorkspaceNavigation() }
+                        )
+                        Box(modifier = Modifier.weight(1.5f).fillMaxHeight()) {
+                            FlatToolbarAction(
+                                label = (activeWorkspace?.name ?: "My Universe") + " ▾",
+                                modifier = Modifier.fillMaxSize(),
+                                drawSeparator = true,
+                                onClick = { showWorkspaceMenu = true }
+                            )
                             DropdownMenu(
                                 expanded = showWorkspaceMenu,
                                 onDismissRequest = { showWorkspaceMenu = false }
@@ -3042,10 +3135,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
                         }
-                    },
-                    actions = {
-                        OutlinedButton(
-                            shape = RectangleShape,
+                        FlatToolbarAction(
+                            label = if (isEditMode) "Done" else "Edit",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = true,
                             onClick = {
                                 val enteringEditMode = !isEditMode
                                 isEditMode = enteringEditMode
@@ -3057,83 +3150,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     showAddNodeDialog = false
                                     showPasteDialog = false
                                 }
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Text(if (isEditMode) "Done" else "Edit", maxLines = 1, softWrap = false)
-                        }
-                    }
-                )
-                if (selectedPkgId != null && selectedPkg != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                    ) {
-                        FlatToolbarAction(
-                            label = "Home",
-                            modifier = Modifier.weight(1f),
-                            drawSeparator = true,
-                            onClick = { clearWorkspaceNavigation() }
-                        )
-                        FlatToolbarAction(
-                            label = "Export",
-                            modifier = Modifier.weight(1f),
-                            drawSeparator = true,
-                            onClick = {
-                                val currentNode = currentPath.lastOrNull()
-                                val exportItem = if (currentNode == null) {
-                                    LibraryPackage.fromJson(selectedPkg.toJson())
-                                } else {
-                                    val copiedNode = Node.fromJson(currentNode.toJson())
-                                    LibraryPackage(
-                                        id = copiedNode.id,
-                                        title = copiedNode.title,
-                                        isMarked = copiedNode.isMarked,
-                                        nodes = copiedNode.nodes,
-                                        subtitle = copiedNode.subtitle,
-                                        content = copiedNode.content,
-                                        customFields = copiedNode.customFields,
-                                        contentLinks = copiedNode.contentLinks,
-                                        contentFormats = copiedNode.contentFormats,
-                                        contentImages = copiedNode.contentImages,
-                                        contentFiles = copiedNode.contentFiles,
-                                        tags = copiedNode.tags
-                                    )
-                                }
-                                val includedIds = mutableSetOf(exportItem.id)
-                                fun collectIds(nodes: List<Node>) {
-                                    nodes.forEach { node ->
-                                        includedIds.add(node.id)
-                                        collectIds(node.nodes)
-                                    }
-                                }
-                                collectIds(exportItem.nodes)
-                                exportItem.contentLinks = exportItem.contentLinks
-                                    .filter { includedIds.contains(it.targetItemId) }.toMutableList()
-                                fun pruneExternalLinks(node: Node) {
-                                    node.contentLinks = node.contentLinks
-                                        .filter { includedIds.contains(it.targetItemId) }.toMutableList()
-                                    node.nodes.forEach { pruneExternalLinks(it) }
-                                }
-                                exportItem.nodes.forEach { pruneExternalLinks(it) }
-                                pendingSingleItemExport = exportItem
-                                pendingSingleItemExportRelationships = relationships.filter {
-                                    includedIds.contains(it.sourceItemId) && includedIds.contains(it.targetItemId)
-                                }
-                                val safeName = exportItem.title
-                                    .replace(Regex("[^A-Za-z0-9._-]+"), "-")
-                                    .trim('.', '-', '_')
-                                    .take(60)
-                                    .ifBlank { "item" }
-                                exportItemLauncher.launch("$safeName.knowledge-item.zip")
                             }
                         )
                         FlatToolbarAction(
                             label = "Delete",
                             modifier = Modifier.weight(1f),
-                            drawSeparator = true,
+                            drawSeparator = false,
                             color = MaterialTheme.colorScheme.error,
                             onClick = {
                                 val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
@@ -3141,12 +3163,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 deleteReturnsToWorkspace = true
                                 showPermanentDeleteDialog = true
                             }
-                        )
-                        FlatToolbarAction(
-                            label = "Duplicate",
-                            modifier = Modifier.weight(1f),
-                            drawSeparator = false,
-                            onClick = { duplicateCurrentItem() }
                         )
                     }
                 }
@@ -3667,8 +3683,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
                 var itemDetailsExpandedInView by remember(pageKey) { mutableStateOf(false) }
-                var subtitleExpandedInView by remember(pageKey) { mutableStateOf(false) }
-                var mainContentExpandedInView by remember(pageKey) { mutableStateOf(false) }
                 var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
                 var pageContentEditor by remember(pageKey) {
                     mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
@@ -3894,47 +3908,29 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 )
                             }
 
-                                if (isEditMode || itemDetailsExpandedInView) {
-                                Spacer(Modifier.height(10.dp))
-                                if (isEditMode) {
-                                    OutlinedTextField( 
-                                        value = pageSubtitleDraft,
-                                        onValueChange = {
-                                            pageSubtitleDraft = it
-                                            if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
-                                            saveData()
-                                        },
-                                        label = { Text("Subtitle") },
-                                        placeholder = { Text("Optional summary") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        minLines = 1,
-                                        maxLines = 3,
-                                        shape = RoundedCornerShape(0.dp)
-                                    )
-                                } else if (subtitleExpandedInView) {
-                                    Text(
-                                        pageSubtitleDraft.ifBlank { "No subtitle" },
-                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { subtitleExpandedInView = false }
-                                            .padding(vertical = 4.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        "Subtitle",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { subtitleExpandedInView = true }
-                                            .padding(vertical = 8.dp)
-                                    )
-                                }
-
-                                }
+                            if (isEditMode) {
+                                OutlinedTextField(
+                                    value = pageSubtitleDraft,
+                                    onValueChange = {
+                                        pageSubtitleDraft = it
+                                        if (pageNode != null) pageNode.subtitle = it else selectedPkg!!.subtitle = it
+                                        saveData()
+                                    },
+                                    label = { Text("Subtitle") },
+                                    placeholder = { Text("Optional summary") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 1,
+                                    maxLines = 3,
+                                    shape = RoundedCornerShape(0.dp)
+                                )
+                            } else if (itemDetailsExpandedInView) {
+                                Text(
+                                    pageSubtitleDraft.ifBlank { "No subtitle" },
+                                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                )
+                            }
 
                             if (isEditMode) {
                                 OutlinedButton(shape = RectangleShape, 
@@ -4111,22 +4107,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                     }
-                                } else if (!mainContentExpandedInView) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                                            .clickable { mainContentExpandedInView = true }
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "Main content",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
                                 } else {
                                     Column(
                                         modifier = Modifier
@@ -4143,24 +4123,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 onOpenItem = { targetId ->
                                                     itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
                                                 },
-                                                onPlainTextClick = {
-                                                    mainContentExpandedInView = false
-                                                }
+                                                onPlainTextClick = {}
                                             )
                                         } else {
                                             Text(
                                                 "No main content",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable { mainContentExpandedInView = false }
+                                                modifier = Modifier.fillMaxWidth()
                                             )
                                         }
                                     }
                                 }
 
                                 }
-
                             if (isEditMode || pageFieldsDraft.isNotEmpty()) {
                                 Spacer(Modifier.height(20.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
