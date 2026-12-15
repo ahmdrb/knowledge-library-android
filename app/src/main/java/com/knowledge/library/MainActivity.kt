@@ -3245,6 +3245,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                navigationIcon = {
+                    if (selectedPkgId != null) {
+                        OutlinedButton(
+                            shape = RectangleShape,
+                            onClick = { clearWorkspaceNavigation() },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Text("Home", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
                 title = {
                     Box {
                         TextButton(
