@@ -4575,7 +4575,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             .clickable { subtitleExpandedInView = true }
                                             .padding(vertical = 8.dp)
                                     )
-                                }                            if (isEditMode) {
+                                }
+
+                            if (isEditMode) {
                                 OutlinedButton(shape = RectangleShape, 
                                     onClick = {
                                         saveTemplateName = pageTitleDraft.trim().ifBlank { "New template" }
@@ -4797,7 +4799,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             )
                                         }
                                     }
-                                }                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
+                                }
+
+                            if (isEditMode || pageFieldsDraft.isNotEmpty()) {
                                 Spacer(Modifier.height(20.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text("Custom fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
