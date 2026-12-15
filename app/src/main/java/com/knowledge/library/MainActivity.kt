@@ -797,7 +797,8 @@ fun RichContentRenderer(
     content: String,
     links: List<ContentLink>,
     formats: List<ContentFormatRange>,
-    onOpenItem: (String) -> Unit
+    onOpenItem: (String) -> Unit,
+    onPlainTextClick: (() -> Unit)? = null
 ) {
     val linkedContent = buildLinkedContent(content, links, formats)
     val tables = parseMarkdownTables(content)
@@ -820,8 +821,9 @@ fun RichContentRenderer(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     onClick = { offset ->
-                        segment.getStringAnnotations("linked-item", offset, offset)
-                            .firstOrNull()?.let { annotation -> onOpenItem(annotation.item) }
+                        val annotation = segment.getStringAnnotations("linked-item", offset, offset).firstOrNull()
+                        if (annotation != null) onOpenItem(annotation.item)
+                        else onPlainTextClick?.invoke()
                     }
                 )
             }
@@ -831,6 +833,7 @@ fun RichContentRenderer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
+                        .clickable(enabled = onPlainTextClick != null) { onPlainTextClick?.invoke() }
                         .padding(vertical = 8.dp)
                 ) {
                     val columnCount = (block.tableRows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
@@ -865,6 +868,7 @@ fun RichContentRenderer(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
+                        .clickable(enabled = onPlainTextClick != null) { onPlainTextClick?.invoke() }
                         .padding(vertical = 10.dp)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
@@ -893,8 +897,9 @@ fun RichContentRenderer(
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 onClick = { offset ->
-                    segment.getStringAnnotations("linked-item", offset, offset)
-                        .firstOrNull()?.let { annotation -> onOpenItem(annotation.item) }
+                    val annotation = segment.getStringAnnotations("linked-item", offset, offset).firstOrNull()
+                    if (annotation != null) onOpenItem(annotation.item)
+                    else onPlainTextClick?.invoke()
                 }
             )
         }
@@ -4311,6 +4316,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var subtitleExpandedInView by remember(pageKey) { mutableStateOf(true) }
+                var mainContentExpandedInView by remember(pageKey) { mutableStateOf(true) }
                 var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
                 var pageContentEditor by remember(pageKey) {
                     mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
@@ -4549,11 +4556,36 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         shape = RoundedCornerShape(0.dp)
                                     )
                                 } else {
-                                    Text(
-                                        pageSubtitleDraft,
-                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                subtitleExpandedInView = !subtitleExpandedInView
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (subtitleExpandedInView) pageSubtitleDraft else "Subtitle",
+                                            style = if (subtitleExpandedInView) {
+                                                MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
+                                            } else {
+                                                MaterialTheme.typography.titleSmall
+                                            },
+                                            fontWeight = if (subtitleExpandedInView) FontWeight.Normal else FontWeight.SemiBold,
+                                            color = if (subtitleExpandedInView) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            if (subtitleExpandedInView) "⌄" else "›",
+                                            color = MaterialTheme.colorScheme.outline,
+                                            fontSize = 18.sp
+                                        )
+                                    }
                                 }
                             }
 
@@ -4739,23 +4771,50 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                                            .padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text(
-                                            "Main content",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        RichContentRenderer(
-                                            content = pageContentDraft,
-                                            links = pageContentLinks,
-                                            formats = pageContentFormatsDraft,
-                                            onOpenItem = { targetId ->
-                                                itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    mainContentExpandedInView = !mainContentExpandedInView
+                                                }
+                                                .padding(16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Main content",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                if (mainContentExpandedInView) "⌄" else "›",
+                                                color = MaterialTheme.colorScheme.outline,
+                                                fontSize = 18.sp
+                                            )
+                                        }
+                                        if (mainContentExpandedInView) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp)
+                                                    .padding(bottom = 16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                RichContentRenderer(
+                                                    content = pageContentDraft,
+                                                    links = pageContentLinks,
+                                                    formats = pageContentFormatsDraft,
+                                                    onOpenItem = { targetId ->
+                                                        itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
+                                                    },
+                                                    onPlainTextClick = {
+                                                        mainContentExpandedInView = false
+                                                    }
+                                                )
                                             }
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -4989,7 +5048,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
-                            if (visiblePageChildren.isNotEmpty() || isEditMode) {
+                            if (isEditMode) {
                                 Spacer(Modifier.height(24.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -4999,8 +5058,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (isEditMode && !selectionMode) OutlinedButton(shape = RectangleShape, onClick = { selectionMode = true }) { Text("Select") }
-                                    if (isEditMode) OutlinedButton(shape = RectangleShape, onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
+                                    if (!selectionMode) OutlinedButton(shape = RectangleShape, onClick = { selectionMode = true }) { Text("Select") }
+                                    OutlinedButton(shape = RectangleShape, onClick = { newNodeTitle = ""; showAddNodeDialog = true }) { Text("Add item") }
                                 }
                                 Divider(color = MaterialTheme.colorScheme.surfaceVariant)
                             }
