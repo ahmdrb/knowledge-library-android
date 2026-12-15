@@ -3241,22 +3241,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-                navigationIcon = {
-                    if (selectedPkgId != null) {
-                        OutlinedButton(
-                            shape = RectangleShape,
-                            onClick = { clearWorkspaceNavigation() },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier.padding(start = 8.dp)
-                        ) {
-                            Text("Home", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                },
                 title = {
                     Box {
                         TextButton(
@@ -3425,12 +3414,35 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }) { Text(if (currentItemArchived) "Restore" else "Archive") }
                         }
                         OutlinedButton(shape = RectangleShape, onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
-                        OutlinedButton(shape = RectangleShape, onClick = { selectedPkgId = null; currentPathIds = emptyList() }) {
-                            Text("Home", fontWeight = FontWeight.Bold)
-                        }
                     }
                 }
-            )
+                )
+                if (selectedPkgId != null && selectedPkg != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                            .clickable { clearWorkspaceNavigation() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("⌂", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Home",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "Back to workspace",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         },
         bottomBar = {
             if (selectionMode) {
