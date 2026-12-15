@@ -3248,180 +3248,214 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         topBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 TopAppBar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-                title = {
-                    Box {
-                        TextButton(
-                            shape = RectangleShape,
-                            onClick = { showWorkspaceMenu = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    activeWorkspace?.name ?: "My Universe",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        DropdownMenu(expanded = showWorkspaceMenu, onDismissRequest = { showWorkspaceMenu = false }) {
-                            workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .combinedClickable(
-                                            onClick = {
-                                                showWorkspaceMenu = false
-                                                switchWorkspace(workspace.id)
-                                            },
-                                            onLongClick = {
-                                                if (isEditMode) {
-                                                    showWorkspaceMenu = false
-                                                    workspaceActionTargetId = workspace.id
-                                                    showWorkspaceActions = true
-                                                }
-                                            }
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                ) {
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                    title = {
+                        Box {
+                            TextButton(
+                                shape = RectangleShape,
+                                onClick = { showWorkspaceMenu = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        workspace.name,
-                                        fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                        activeWorkspace?.name ?: "My Universe",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showWorkspaceMenu,
+                                onDismissRequest = { showWorkspaceMenu = false }
+                            ) {
+                                workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .combinedClickable(
+                                                onClick = {
+                                                    showWorkspaceMenu = false
+                                                    switchWorkspace(workspace.id)
+                                                },
+                                                onLongClick = {
+                                                    if (isEditMode) {
+                                                        showWorkspaceMenu = false
+                                                        workspaceActionTargetId = workspace.id
+                                                        showWorkspaceActions = true
+                                                    }
+                                                }
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    ) {
+                                        Text(
+                                            workspace.name,
+                                            fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                                Divider()
+                                DropdownMenuItem(
+                                    text = { Text("Workspace overview") },
+                                    onClick = {
+                                        showWorkspaceMenu = false
+                                        showWorkspaceOverview = true
+                                    }
+                                )
+                                if (isEditMode) {
+                                    Divider()
+                                    DropdownMenuItem(
+                                        text = { Text("New workspace") },
+                                        onClick = {
+                                            showWorkspaceMenu = false
+                                            newWorkspaceName = ""
+                                            showCreateWorkspaceDialog = true
+                                        }
                                     )
                                 }
                             }
-                            Divider()
-                            DropdownMenuItem(text = { Text("Workspace overview") }, onClick = {
-                                showWorkspaceMenu = false
-                                showWorkspaceOverview = true
-                            })
-                            if (isEditMode) {
-                                Divider()
-                                DropdownMenuItem(text = { Text("New workspace") }, onClick = {
-                                    showWorkspaceMenu = false; newWorkspaceName = ""; showCreateWorkspaceDialog = true
-                                })
-                            }
                         }
-                    }
-                },
-                actions = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(48.dp)
-                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                        )
-                        TextButton(shape = RectangleShape, onClick = {
-                            val enteringEditMode = !isEditMode
-                        isEditMode = enteringEditMode
-                        if (!enteringEditMode) {
-                            selectionMode = false
-                            selectedNodeIds = emptySet()
-                            showHomeActionsMenu = false
-                            showAddCollectionDialog = false
-                            showAddNodeDialog = false
-                            showPasteDialog = false
-                        }
-                        }) { Text(if (isEditMode) "Done" else "Edit") }
-                    }
-                    if (selectedPkgId != null && selectedPkg != null) {
-                        OutlinedButton(shape = RectangleShape, onClick = {
-                            val currentNode = currentPath.lastOrNull()
-                            val exportItem = if (currentNode == null) {
-                                LibraryPackage.fromJson(selectedPkg.toJson())
-                            } else {
-                                val copiedNode = Node.fromJson(currentNode.toJson())
-                                LibraryPackage(
-                                    id = copiedNode.id,
-                                    title = copiedNode.title,
-                                    isMarked = copiedNode.isMarked,
-                                    lastOpenedAt = copiedNode.lastOpenedAt,
-                                    lastEditedAt = copiedNode.lastEditedAt,
-                                    nodes = copiedNode.nodes,
-                                    subtitle = copiedNode.subtitle,
-                                    content = copiedNode.content,
-                                    customFields = copiedNode.customFields,
-                                    contentLinks = copiedNode.contentLinks,
-                                    contentFormats = copiedNode.contentFormats,
-                                    contentImages = copiedNode.contentImages,
-                                    contentFiles = copiedNode.contentFiles,
-                                    tags = copiedNode.tags,
-                                    isArchived = copiedNode.isArchived,
-                                    isDeleted = copiedNode.isDeleted,
-                                    deletedAt = copiedNode.deletedAt
-                                )
-                            }
-                            val includedIds = mutableSetOf(exportItem.id)
-                            fun collectIds(nodes: List<Node>) {
-                                nodes.forEach { node ->
-                                    includedIds.add(node.id)
-                                    collectIds(node.nodes)
-                                }
-                            }
-                            collectIds(exportItem.nodes)
-                            exportItem.contentLinks = exportItem.contentLinks
-                                .filter { includedIds.contains(it.targetItemId) }.toMutableList()
-                            fun pruneExternalLinks(node: Node) {
-                                node.contentLinks = node.contentLinks
-                                    .filter { includedIds.contains(it.targetItemId) }.toMutableList()
-                                node.nodes.forEach { pruneExternalLinks(it) }
-                            }
-                            exportItem.nodes.forEach { pruneExternalLinks(it) }
-                            pendingSingleItemExport = exportItem
-                            pendingSingleItemExportRelationships = relationships.filter {
-                                includedIds.contains(it.sourceItemId) && includedIds.contains(it.targetItemId)
-                            }
-                            val safeName = exportItem.title
-                                .replace(Regex("[^A-Za-z0-9._-]+"), "-")
-                                .trim('.', '-', '_')
-                                .take(60)
-                                .ifBlank { "item" }
-                            exportItemLauncher.launch("$safeName.knowledge-item.zip")
-                        }) { Text("Export") }
-                        val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
-                        val currentItemDeleted = currentPath.lastOrNull()?.isDeleted ?: selectedPkg.isDeleted
-                        if (currentItemDeleted) {
-                            OutlinedButton(shape = RectangleShape, onClick = {
-                                val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                setItemDeleted(itemId, false)
-                                selectedPkgId = null
-                                currentPathIds = emptyList()
-                                showTrashOnly = true
-                                Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
-                            }) { Text("Restore") }
-                        } else {
-                            OutlinedButton(shape = RectangleShape, 
-                                onClick = {
-                                    val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                    setItemDeleted(itemId, true)
-                                    selectedPkgId = null
-                                    currentPathIds = emptyList()
+                    },
+                    actions = {
+                        OutlinedButton(
+                            shape = RectangleShape,
+                            onClick = {
+                                val enteringEditMode = !isEditMode
+                                isEditMode = enteringEditMode
+                                if (!enteringEditMode) {
                                     selectionMode = false
                                     selectedNodeIds = emptySet()
-                                    Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
-                                },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                            ) { Text("Delete") }
-                            OutlinedButton(shape = RectangleShape, onClick = {
+                                    showHomeActionsMenu = false
+                                    showAddCollectionDialog = false
+                                    showAddNodeDialog = false
+                                    showPasteDialog = false
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text(if (isEditMode) "Done" else "Edit", maxLines = 1, softWrap = false)
+                        }
+                    }
+                )
+                if (selectedPkgId != null && selectedPkg != null) {
+                    val currentItemArchived = currentPath.lastOrNull()?.isArchived ?: selectedPkg.isArchived
+                    val currentItemDeleted = currentPath.lastOrNull()?.isDeleted ?: selectedPkg.isDeleted
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                    ) {
+                        FlatToolbarAction(
+                            label = "Export",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = true,
+                            onClick = {
+                                val currentNode = currentPath.lastOrNull()
+                                val exportItem = if (currentNode == null) {
+                                    LibraryPackage.fromJson(selectedPkg.toJson())
+                                } else {
+                                    val copiedNode = Node.fromJson(currentNode.toJson())
+                                    LibraryPackage(
+                                        id = copiedNode.id,
+                                        title = copiedNode.title,
+                                        isMarked = copiedNode.isMarked,
+                                        lastOpenedAt = copiedNode.lastOpenedAt,
+                                        lastEditedAt = copiedNode.lastEditedAt,
+                                        nodes = copiedNode.nodes,
+                                        subtitle = copiedNode.subtitle,
+                                        content = copiedNode.content,
+                                        customFields = copiedNode.customFields,
+                                        contentLinks = copiedNode.contentLinks,
+                                        contentFormats = copiedNode.contentFormats,
+                                        contentImages = copiedNode.contentImages,
+                                        contentFiles = copiedNode.contentFiles,
+                                        tags = copiedNode.tags,
+                                        isArchived = copiedNode.isArchived,
+                                        isDeleted = copiedNode.isDeleted,
+                                        deletedAt = copiedNode.deletedAt
+                                    )
+                                }
+                                val includedIds = mutableSetOf(exportItem.id)
+                                fun collectIds(nodes: List<Node>) {
+                                    nodes.forEach { node ->
+                                        includedIds.add(node.id)
+                                        collectIds(node.nodes)
+                                    }
+                                }
+                                collectIds(exportItem.nodes)
+                                exportItem.contentLinks = exportItem.contentLinks
+                                    .filter { includedIds.contains(it.targetItemId) }.toMutableList()
+                                fun pruneExternalLinks(node: Node) {
+                                    node.contentLinks = node.contentLinks
+                                        .filter { includedIds.contains(it.targetItemId) }.toMutableList()
+                                    node.nodes.forEach { pruneExternalLinks(it) }
+                                }
+                                exportItem.nodes.forEach { pruneExternalLinks(it) }
+                                pendingSingleItemExport = exportItem
+                                pendingSingleItemExportRelationships = relationships.filter {
+                                    includedIds.contains(it.sourceItemId) && includedIds.contains(it.targetItemId)
+                                }
+                                val safeName = exportItem.title
+                                    .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+                                    .trim('.', '-', '_')
+                                    .take(60)
+                                    .ifBlank { "item" }
+                                exportItemLauncher.launch("$safeName.knowledge-item.zip")
+                            }
+                        )
+                        FlatToolbarAction(
+                            label = if (currentItemDeleted) "Restore" else "Delete",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = true,
+                            color = if (currentItemDeleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            onClick = {
                                 val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                val archived = !currentItemArchived
-                                setItemArchived(itemId, archived)
+                                setItemDeleted(itemId, !currentItemDeleted)
                                 selectedPkgId = null
                                 currentPathIds = emptyList()
                                 selectionMode = false
                                 selectedNodeIds = emptySet()
-                                Toast.makeText(context, if (archived) "Item archived" else "Item restored", Toast.LENGTH_SHORT).show()
-                            }) { Text(if (currentItemArchived) "Restore" else "Archive") }
+                                if (currentItemDeleted) {
+                                    showTrashOnly = true
+                                    Toast.makeText(context, "Item restored", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                        if (!currentItemDeleted) {
+                            FlatToolbarAction(
+                                label = if (currentItemArchived) "Restore" else "Archive",
+                                modifier = Modifier.weight(1f),
+                                drawSeparator = true,
+                                onClick = {
+                                    val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
+                                    val archived = !currentItemArchived
+                                    setItemArchived(itemId, archived)
+                                    selectedPkgId = null
+                                    currentPathIds = emptyList()
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                    Toast.makeText(
+                                        context,
+                                        if (archived) "Item archived" else "Item restored",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
                         }
-                        OutlinedButton(shape = RectangleShape, onClick = { duplicateCurrentItem() }) { Text("Duplicate") }
+                        FlatToolbarAction(
+                            label = "Duplicate",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = false,
+                            onClick = { duplicateCurrentItem() }
+                        )
                     }
                 }
-                )
                 if (selectedPkgId != null && selectedPkg != null) {
                     Row(
                         modifier = Modifier
@@ -6282,6 +6316,45 @@ fun HighlightText(text: String, query: String, style: TextStyle = MaterialTheme.
             append(text.substring(startIdx + query.length))
         }
         Text(annotated, style = style)
+    }
+}
+
+@Composable
+fun FlatToolbarAction(
+    label: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    drawSeparator: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .drawBehind {
+                if (drawSeparator) {
+                    val separatorWidth = 1.dp.toPx()
+                    val x = size.width - separatorWidth / 2f
+                    drawLine(
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = separatorWidth
+                    )
+                }
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
     }
 }
 
