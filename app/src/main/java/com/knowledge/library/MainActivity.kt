@@ -1331,6 +1331,126 @@ data class RecentItemResult(
     val lastOpenedAt: Long
 )
 
+
+data class KnowledgeOutlineImportPreview(
+    val item: LibraryPackage,
+    val nodeCount: Int,
+    val hierarchyLevels: Int,
+    val ignoredLines: Int,
+    val adjustedLevels: Int
+)
+
+fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
+    require(rawText.isNotBlank()) { "Paste the AI-generated outline first." }
+    val lines = rawText.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n").lines()
+
+    fun clean(raw: String): String {
+        var value = raw.trim().replace(Regex("^#{1,6}\\s+"), "").replace(Regex("^>+\\s*"), "")
+        val match = Regex("^(\\d+(?:\\.\\d+)*[.)]?|[A-Za-z][.)])\\s+(.+)$").find(value)
+        if (match != null) value = match.groupValues[2]
+        return value.removeSurrounding("**").removeSurrounding("__").trim()
+    }
+
+    fun isNotice(raw: String): Boolean {
+        val value = raw.trim().lowercase()
+        return value.startsWith("here is the outline") || value.startsWith("here's the outline") ||
+            value.startsWith("below is the outline") || value.startsWith("outline:") ||
+            value.startsWith("part ") || value.startsWith("continuation") ||
+            value.startsWith("next part:") || value.startsWith("the outline is complete") ||
+            value == "continue"
+    }
+
+    val rootLine = lines.firstOrNull {
+        it.trim().isNotEmpty() && !it.trim().startsWith("\u0060\u0060\u0060") &&
+            !it.trim().startsWith("---") && !isNotice(it)
+    } ?: throw IllegalArgumentException("The root topic was not found. Start with the topic name.")
+    val rootTitle = clean(rootLine)
+    require(rootTitle.isNotBlank()) { "The root topic is empty." }
+    val rootIndex = lines.indexOf(rootLine)
+
+    val numberPattern = Regex("^(\\d+(?:\\.\\d+)*[.)]?|[A-Za-z][.)])\\s+(.+)$")
+    val headingPattern = Regex("^(#{1,6})\\s+(.+)$")
+    val bulletPattern = Regex("^[-*+]\\s+(.+)$")
+    data class Entry(val indent: Int, val title: String, val pathDepth: Int, val headingDepth: Int)
+    val entries = mutableListOf<Entry>()
+    var ignored = 0
+
+    for (index in rootIndex + 1 until lines.size) {
+        val line = lines[index].replace("\t", "    ").trimEnd()
+        val trimmed = line.trim()
+        if (trimmed.isBlank() || trimmed.startsWith("\u0060\u0060\u0060") ||
+            trimmed.startsWith("---") || isNotice(trimmed)
+        ) continue
+        val indent = line.takeWhile { it == ' ' }.length
+        var body = line.drop(indent).trim()
+        while (body.startsWith(">")) body = body.removePrefix(">").trimStart()
+        val bullet = bulletPattern.find(body)
+        if (bullet != null) body = bullet.groupValues[1].trimStart()
+
+        val heading = headingPattern.find(body)
+        if (heading != null) {
+            val title = clean(heading.groupValues[2])
+            if (title.isNotBlank()) entries.add(Entry(indent, title, 0, (heading.groupValues[1].length - 2).coerceAtLeast(0)))
+            continue
+        }
+        val number = numberPattern.find(body)
+        if (number != null) {
+            val path = number.groupValues[1].trimEnd('.', ')')
+            val title = clean(number.groupValues[2])
+            if (title.isNotBlank()) entries.add(Entry(indent, title, path.split(".").size - 1, 0))
+            continue
+        }
+        if (bullet != null) {
+            val title = clean(body)
+            if (title.isNotBlank()) entries.add(Entry(indent, title, 0, 0))
+            continue
+        }
+        ignored++
+    }
+
+    require(entries.isNotEmpty()) { "No hierarchy items were detected. Paste the numbered items below the root topic." }
+    val levels = entries.map { it.indent }.distinct().sorted()
+    val step = levels.zipWithNext().map { it.second - it.first }.filter { it > 0 }.minOrNull() ?: 4
+    val base = levels.firstOrNull() ?: 0
+    val time = System.currentTimeMillis()
+    val item = LibraryPackage(title = rootTitle, lastEditedAt = time)
+    val stack = mutableListOf<Pair<Int, Node>>()
+    var adjusted = 0
+
+    entries.forEach { entry ->
+        val byIndent = ((entry.indent - base).coerceAtLeast(0) / step).coerceAtLeast(0)
+        var depth = maxOf(byIndent, entry.pathDepth, entry.headingDepth)
+        val maximum = (stack.lastOrNull()?.first ?: -1) + 1
+        if (depth > maximum) {
+            depth = maximum.coerceAtLeast(0)
+            adjusted++
+        }
+        while (stack.isNotEmpty() && stack.last().first >= depth) stack.removeAt(stack.lastIndex)
+        val node = Node(title = entry.title, lastEditedAt = time)
+        val parent = stack.lastOrNull()?.takeIf { it.first == depth - 1 }?.second
+        if (parent == null) {
+            if (depth > 0) adjusted++
+            item.nodes.add(node)
+            depth = 0
+        } else {
+            parent.nodes.add(node)
+        }
+        stack.add(depth to node)
+    }
+
+    var count = 0
+    var maximumLevel = 0
+    fun countNodes(nodes: List<Node>, depth: Int) {
+        nodes.forEach {
+            count++
+            maximumLevel = maxOf(maximumLevel, depth)
+            countNodes(it.nodes, depth + 1)
+        }
+    }
+    countNodes(item.nodes, 1)
+    return KnowledgeOutlineImportPreview(item, count, maximumLevel, ignored, adjusted)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1584,6 +1704,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var isRenamingCollection by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
+    var showAiImportDialog by remember { mutableStateOf(false) }
+    var aiImportTopic by remember { mutableStateOf("") }
+    var aiImportResponse by remember { mutableStateOf("") }
+    val aiImportPreviewResult = remember(aiImportResponse) {
+        if (aiImportResponse.isBlank()) null else runCatching { parseKnowledgeOutline(aiImportResponse) }
+    }
 
     val starredResults = remember(packages, searchFilterPkgId) {
         val results = mutableListOf<SearchResult>()
@@ -2763,23 +2889,21 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         relationshipSourceIsCurrent = true
     }
 
-    fun parseAndImport(text: String) {
-        val lines = text.lines().filter { it.isNotBlank() }; if (lines.isEmpty()) return
-        val importedAt = System.currentTimeMillis()
-        val newPkg = LibraryPackage(
-            title = lines.first().trim().replace(Regex("^\\d+[\\.\\)]\\s*"), ""),
-            lastEditedAt = importedAt
-        )
-        val stack = mutableListOf<Pair<Int, Node>>()
-        for (i in 1 until lines.size) {
-            val line = lines[i].replace("\t", "    "); val indent = line.takeWhile { it == ' ' }.length
-            val title = line.trim().replace(Regex("^\\d+[\\.\\)]\\s*"), "")
-            while (stack.isNotEmpty() && stack.last().first >= indent) stack.removeAt(stack.size - 1)
-            val newNode = Node(title = title, lastEditedAt = importedAt)
-            if (stack.isEmpty()) newPkg.nodes.add(newNode) else stack.last().second.nodes.add(newNode)
-            stack.add(Pair(indent, newNode))
+    fun parseAndImport(text: String): Boolean {
+        return try {
+            val parsed = parseKnowledgeOutline(text)
+            packages = packages + parsed.item
+            saveData()
+            Toast.makeText(
+                context,
+                "Imported " + parsed.item.title + " with " + parsed.nodeCount + " nested items.",
+                Toast.LENGTH_LONG
+            ).show()
+            true
+        } catch (error: Throwable) {
+            Toast.makeText(context, error.message ?: "The outline could not be imported.", Toast.LENGTH_LONG).show()
+            false
         }
-        packages = packages + newPkg; saveData(); Toast.makeText(context, "Imported!", Toast.LENGTH_SHORT).show()
     }
 
     LaunchedEffect(Unit) { initializeWorkspaces() }
@@ -3438,10 +3562,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     showHomeActionsMenu = false
                                     showPasteDialog = true
                                 })
-                                DropdownMenuItem(text = { Text("Copy AI prompt") }, onClick = {
+                                DropdownMenuItem(text = { Text("AI import") }, onClick = {
                                     showHomeActionsMenu = false
-                                    clipboardManager.setText(AnnotatedString(AI_PROMPT))
-                                    Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                                    aiImportTopic = ""
+                                    aiImportResponse = ""
+                                    showAiImportDialog = true
                                 })
                                 DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
                                     showHomeActionsMenu = false
@@ -5493,7 +5618,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
             text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(shape = RectangleShape, value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
-            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (pasteText.isNotBlank()) { parseAndImport(pasteText); pasteText = ""; showPasteDialog = false } }) { Text("Import") } },
+            confirmButton = {
+                OutlinedButton(
+                    shape = RectangleShape,
+                    enabled = pasteText.isNotBlank(),
+                    onClick = {
+                        if (parseAndImport(pasteText)) {
+                            pasteText = ""
+                            showPasteDialog = false
+                        }
+                    }
+                ) { Text("Import") }
+            },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showPasteDialog = false }) { Text("Cancel") } }
         )
     }
