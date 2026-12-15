@@ -1771,9 +1771,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 pkg = pkg,
                                 ancestorIds = ancestors,
                                 pathNames = pathNames,
-                                isStarred = node.isMarked,
-                                lastOpenedAt = node.lastOpenedAt,
-                                lastEditedAt = node.lastEditedAt
+                                isStarred = node.isMarked
                             )
                         )
                     }
