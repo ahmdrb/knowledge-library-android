@@ -4316,8 +4316,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
-                var subtitleExpandedInView by remember(pageKey) { mutableStateOf(true) }
-                var mainContentExpandedInView by remember(pageKey) { mutableStateOf(true) }
+                var subtitleExpandedInView by remember(pageKey) { mutableStateOf(false) }
+                var mainContentExpandedInView by remember(pageKey) { mutableStateOf(false) }
                 var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
                 var pageContentEditor by remember(pageKey) {
                     mutableStateOf(TextFieldValue(buildLinkedContent(pageContent, pageContentLinks, pageContentFormats), TextRange.Zero))
@@ -4555,37 +4555,27 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         maxLines = 3,
                                         shape = RoundedCornerShape(0.dp)
                                     )
-                                } else {
-                                    Row(
+                                } else if (subtitleExpandedInView) {
+                                    Text(
+                                        pageSubtitleDraft.ifBlank { "No subtitle" },
+                                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                subtitleExpandedInView = !subtitleExpandedInView
-                                            }
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            if (subtitleExpandedInView) pageSubtitleDraft else "Subtitle",
-                                            style = if (subtitleExpandedInView) {
-                                                MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
-                                            } else {
-                                                MaterialTheme.typography.titleSmall
-                                            },
-                                            fontWeight = if (subtitleExpandedInView) FontWeight.Normal else FontWeight.SemiBold,
-                                            color = if (subtitleExpandedInView) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.primary
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            if (subtitleExpandedInView) "⌄" else "›",
-                                            color = MaterialTheme.colorScheme.outline,
-                                            fontSize = 18.sp
-                                        )
-                                    }
+                                            .clickable { subtitleExpandedInView = false }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        "Subtitle",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { subtitleExpandedInView = true }
+                                            .padding(vertical = 8.dp)
+                                    )
                                 }
                             }
 
@@ -4766,54 +4756,50 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             }
                                         }
                                     }
+                                } else if (!mainContentExpandedInView) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                            .clickable { mainContentExpandedInView = true }
+                                            .padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Main content",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 } else {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    mainContentExpandedInView = !mainContentExpandedInView
+                                        if (pageContentDraft.isNotBlank()) {
+                                            RichContentRenderer(
+                                                content = pageContentDraft,
+                                                links = pageContentLinks,
+                                                formats = pageContentFormatsDraft,
+                                                onOpenItem = { targetId ->
+                                                    itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
+                                                },
+                                                onPlainTextClick = {
+                                                    mainContentExpandedInView = false
                                                 }
-                                                .padding(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                "Main content",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.weight(1f)
                                             )
+                                        } else {
                                             Text(
-                                                if (mainContentExpandedInView) "⌄" else "›",
-                                                color = MaterialTheme.colorScheme.outline,
-                                                fontSize = 18.sp
-                                            )
-                                        }
-                                        if (mainContentExpandedInView) {
-                                            Column(
+                                                "No main content",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp)
-                                                    .padding(bottom = 16.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                RichContentRenderer(
-                                                    content = pageContentDraft,
-                                                    links = pageContentLinks,
-                                                    formats = pageContentFormatsDraft,
-                                                    onOpenItem = { targetId ->
-                                                        itemReferences.firstOrNull { it.id == targetId }?.let { openItemReference(it) }
-                                                    },
-                                                    onPlainTextClick = {
-                                                        mainContentExpandedInView = false
-                                                    }
-                                                )
-                                            }
+                                                    .clickable { mainContentExpandedInView = false }
+                                            )
                                         }
                                     }
                                 }
