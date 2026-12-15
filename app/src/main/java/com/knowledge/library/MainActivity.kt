@@ -5614,6 +5614,160 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
+
+    if (showAiImportDialog) {
+        val parsedPreview = aiImportPreviewResult?.getOrNull()
+        val parseError = aiImportPreviewResult?.exceptionOrNull()?.message
+        AlertDialog(
+            onDismissRequest = { showAiImportDialog = false },
+            title = { Text("AI Import") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "1. Choose a subject",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        shape = RectangleShape,
+                        value = aiImportTopic,
+                        onValueChange = { aiImportTopic = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Topic or subject") },
+                        placeholder = { Text("For example: Astronomy") },
+                        singleLine = true
+                    )
+                    OutlinedButton(
+                        shape = RectangleShape,
+                        enabled = aiImportTopic.isNotBlank(),
+                        onClick = {
+                            val subject = aiImportTopic.trim().replace("\"", "\\\"")
+                            val prompt = AI_PROMPT.replace(
+                                "Create a comprehensive, deeply hierarchical Knowledge Outline of \"\".",
+                                "Create a comprehensive, deeply hierarchical Knowledge Outline of \"" + subject + "\"."
+                            )
+                            clipboardManager.setText(AnnotatedString(prompt))
+                            Toast.makeText(context, "Topic-specific AI prompt copied.", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Copy AI prompt")
+                    }
+                    Text(
+                        "Paste the prompt into your AI chat. Ask it to finish every part, then copy the complete outline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                    Text(
+                        "2. Paste the AI response",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedTextField(
+                        shape = RectangleShape,
+                        value = aiImportResponse,
+                        onValueChange = { aiImportResponse = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 190.dp, max = 280.dp),
+                        placeholder = { Text("Paste the complete numbered outline here...") },
+                        minLines = 8,
+                        maxLines = 16
+                    )
+
+                    when {
+                        aiImportResponse.isBlank() -> {
+                            Text(
+                                "The result will be imported as one new root item, keeping its nested categories and subcategories.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        parsedPreview != null -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    "Ready to import",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(parsedPreview.item.title, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    parsedPreview.nodeCount.toString() + " nested items • " +
+                                        parsedPreview.hierarchyLevels.toString() + " levels",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (parsedPreview.ignoredLines > 0) {
+                                    Text(
+                                        parsedPreview.ignoredLines.toString() + " non-outline lines will be skipped.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (parsedPreview.adjustedLevels > 0) {
+                                    Text(
+                                        parsedPreview.adjustedLevels.toString() + " hierarchy jumps were normalized to keep every item attached.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                parseError ?: "The outline format could not be recognized. Check that the root topic and numbered items are included.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                OutlinedButton(
+                    shape = RectangleShape,
+                    enabled = parsedPreview != null,
+                    onClick = {
+                        parsedPreview?.let { parsed ->
+                            packages = packages + parsed.item
+                            saveData()
+                            showAiImportDialog = false
+                            aiImportTopic = ""
+                            aiImportResponse = ""
+                            Toast.makeText(
+                                context,
+                                "Imported \"" + parsed.item.title + "\" with " +
+                                    parsed.nodeCount + " nested items.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                ) { Text("Import as new item") }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    shape = RectangleShape,
+                    onClick = { showAiImportDialog = false }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showPasteDialog) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
