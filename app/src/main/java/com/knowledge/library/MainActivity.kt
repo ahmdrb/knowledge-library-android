@@ -3350,6 +3350,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
                     ) {
                         FlatToolbarAction(
+                            label = "Home",
+                            modifier = Modifier.weight(1f),
+                            drawSeparator = true,
+                            onClick = { clearWorkspaceNavigation() }
+                        )
+                        FlatToolbarAction(
                             label = "Export",
                             modifier = Modifier.weight(1f),
                             drawSeparator = true,
@@ -3456,31 +3462,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                     }
                 }
-                if (selectedPkgId != null && selectedPkg != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                            .clickable { clearWorkspaceNavigation() }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("⌂", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Home",
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "Back to workspace",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+
             }
         },
         bottomBar = {
@@ -4350,6 +4332,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 var pageTitleDraft by remember(pageKey) { mutableStateOf(pageTitle) }
                 var pageSubtitleDraft by remember(pageKey) { mutableStateOf(pageSubtitle) }
                 var pageContentDraft by remember(pageKey) { mutableStateOf(pageContent) }
+                var itemDetailsExpandedInView by remember(pageKey) { mutableStateOf(false) }
                 var subtitleExpandedInView by remember(pageKey) { mutableStateOf(false) }
                 var mainContentExpandedInView by remember(pageKey) { mutableStateOf(false) }
                 var pageContentFormatsDraft by remember(pageKey) { mutableStateOf(pageContentFormats.toList()) }
@@ -4568,10 +4551,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     pageTitle,
                                     style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            itemDetailsExpandedInView = !itemDetailsExpandedInView
+                                        }
                                 )
                             }
 
+                                if (isEditMode || itemDetailsExpandedInView) {
                                 Spacer(Modifier.height(10.dp))
                                 if (isEditMode) {
                                     OutlinedTextField( 
@@ -4609,6 +4598,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             .clickable { subtitleExpandedInView = true }
                                             .padding(vertical = 8.dp)
                                     )
+                                }
+
                                 }
 
                             if (isEditMode) {
@@ -4691,6 +4682,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 }
                             }
 
+                                if (isEditMode || itemDetailsExpandedInView) {
                                 Spacer(Modifier.height(16.dp))
                                 if (isEditMode) {
                                     OutlinedTextField( 
@@ -4833,6 +4825,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             )
                                         }
                                     }
+                                }
+
                                 }
 
                             if (isEditMode || pageFieldsDraft.isNotEmpty()) {
