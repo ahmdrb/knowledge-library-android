@@ -6327,6 +6327,7 @@ fun FlatToolbarAction(
     drawSeparator: Boolean,
     onClick: () -> Unit
 ) {
+    val separatorColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -6335,7 +6336,7 @@ fun FlatToolbarAction(
                     val separatorWidth = 1.dp.toPx()
                     val x = size.width - separatorWidth / 2f
                     drawLine(
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        color = separatorColor,
                         start = Offset(x, 0f),
                         end = Offset(x, size.height),
                         strokeWidth = separatorWidth
