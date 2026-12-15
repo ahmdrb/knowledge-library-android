@@ -4198,6 +4198,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
+                                        val visibleChildCount = pkg.nodes.count { child ->
+                                            !child.isArchived && !child.isDeleted
+                                        }
+                                        if (visibleChildCount > 0) {
+                                            Text(
+                                                visibleChildCount.toString(),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            )
+                                        }
                                         if (isEditMode) {
                                             OutlinedButton(shape = RectangleShape, onClick = {
                                                 pkg.isMarked = !pkg.isMarked
@@ -4957,7 +4969,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Spacer(Modifier.height(24.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        "Items",
+                                        "Items (" + visiblePageChildren.size + ")",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -6274,6 +6286,9 @@ fun NodeRow(
     var offsetY by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     val isSelected = selectedNodeIds.contains(node.id)
+    val visibleChildCount = node.nodes.count { child ->
+        !child.isArchived && !child.isDeleted
+    }
     val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
 
     Column(
@@ -6309,6 +6324,15 @@ fun NodeRow(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                if (visibleChildCount > 0) {
+                    Text(
+                        visibleChildCount.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp)
+                    )
                 }
                 if (!isEditMode) {
                     Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
