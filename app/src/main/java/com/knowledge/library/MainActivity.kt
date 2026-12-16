@@ -3837,7 +3837,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         }
                                     }
                                 }
-                            }                        }
+                            }
+                        }
                     }
                 }
             } else {
