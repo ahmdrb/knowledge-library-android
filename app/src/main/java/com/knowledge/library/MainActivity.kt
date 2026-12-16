@@ -1533,6 +1533,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var relationshipDescriptionDraft by remember { mutableStateOf("") }
     var relationshipIsDirectional by remember { mutableStateOf(true) }
     var selectedPkgId by remember { mutableStateOf<String?>(null) }
+    var itemToolbarVisible by remember(selectedPkgId) { mutableStateOf(true) }
     var currentPathIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingSingleItemExport by remember { mutableStateOf<LibraryPackage?>(null) }
     var pendingSingleItemExportRelationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
@@ -3024,7 +3025,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         topBar = {
             if (selectedPkgId == null || selectedPkg == null) {
                 Spacer(Modifier.statusBarsPadding())
-            } else {
+            } else if (itemToolbarVisible) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3035,6 +3036,22 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .fillMaxWidth()
                             .height(48.dp)
                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                            .pointerInput(selectedPkgId) {
+                                var totalVerticalDrag = 0f
+                                detectDragGestures(
+                                    onDragStart = { totalVerticalDrag = 0f },
+                                    onDragEnd = { totalVerticalDrag = 0f },
+                                    onDragCancel = { totalVerticalDrag = 0f },
+                                    onDrag = { change, dragAmount ->
+                                        totalVerticalDrag += dragAmount.y
+                                        if (totalVerticalDrag <= -48.dp.toPx()) {
+                                            itemToolbarVisible = false
+                                            totalVerticalDrag = 0f
+                                            change.consume()
+                                        }
+                                    }
+                                )
+                            }
                     ) {
                         FlatToolbarAction(
                             label = "Home",
@@ -3132,6 +3149,43 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                     }
 
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(24.dp)
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(selectedPkgId) {
+                                var totalVerticalDrag = 0f
+                                detectDragGestures(
+                                    onDragStart = { totalVerticalDrag = 0f },
+                                    onDragEnd = { totalVerticalDrag = 0f },
+                                    onDragCancel = { totalVerticalDrag = 0f },
+                                    onDrag = { change, dragAmount ->
+                                        totalVerticalDrag += dragAmount.y
+                                        if (totalVerticalDrag >= 48.dp.toPx()) {
+                                            itemToolbarVisible = true
+                                            totalVerticalDrag = 0f
+                                            change.consume()
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(2.dp)
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                        )
+                    }
                 }
             }
         },
