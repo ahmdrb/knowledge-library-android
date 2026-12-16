@@ -3607,13 +3607,38 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             items(sortedPackages, key = { it.id }) { pkg ->
                                 FlatSection(modifier = Modifier.fillMaxWidth()) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
+                                                else MaterialTheme.colorScheme.surface
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (selectionMode) {
+                                                            selectedNodeIds = if (selectedNodeIds.contains(pkg.id)) {
+                                                                selectedNodeIds - pkg.id
+                                                            } else {
+                                                                selectedNodeIds + pkg.id
+                                                            }
+                                                        } else {
+                                                            selectedPkgId = pkg.id
+                                                            currentPathIds = emptyList()
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        selectionMode = true
+                                                        selectedPkgId = null
+                                                        currentPathIds = emptyList()
+                                                        selectedNodeIds = setOf(pkg.id)
+                                                    }
+                                                )
                                                 .padding(vertical = 8.dp)
                                         ) {
                                             Text(
@@ -4962,14 +4987,56 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
     
-    if (showTransferDialog && selectedPkg != null) {
+    if (showTransferDialog && (selectedPkg != null || selectedNodeIds.isNotEmpty())) {
+        val movingRootPackages = if (selectedPkg == null) {
+            packages.filter { selectedNodeIds.contains(it.id) }
+        } else {
+            emptyList()
+        }
+        val movingRootPackageIds = movingRootPackages.map { it.id }.toSet()
         val currentTargetPkg = packages.find { it.id == transferTargetPkgId }
         val currentTargetPath = if (currentTargetPkg != null) {
-            val p = mutableListOf<Node>(); var c = currentTargetPkg.nodes
-            for (id in transferNodePathIds) { val f = c.find { it.id == id }; if (f != null) { p.add(f); c = f.nodes } else break }
-            p
+            val path = mutableListOf<Node>()
+            var nodes = currentTargetPkg.nodes
+            for (id in transferNodePathIds) {
+                val found = nodes.find { it.id == id }
+                if (found != null) {
+                    path.add(found)
+                    nodes = found.nodes
+                } else break
+            }
+            path
         } else emptyList()
-        val currentTargetNodes = if (currentTargetPkg != null) { if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes } else mutableListOf()
+        val currentTargetNodes = if (currentTargetPkg != null) {
+            if (currentTargetPath.isEmpty()) currentTargetPkg.nodes else currentTargetPath.last().nodes
+        } else mutableListOf<Node>()
+
+        val selectedSubtreeIds = linkedSetOf<String>()
+        fun addSubtreeIds(node: Node) {
+            selectedSubtreeIds.add(node.id)
+            node.nodes.forEach { child -> addSubtreeIds(child) }
+        }
+        fun findSelectedSubtrees(node: Node) {
+            if (selectedNodeIds.contains(node.id)) {
+                addSubtreeIds(node)
+            } else {
+                node.nodes.forEach { child -> findSelectedSubtrees(child) }
+            }
+        }
+        packages.forEach { packageItem ->
+            if (selectedNodeIds.contains(packageItem.id)) {
+                selectedSubtreeIds.add(packageItem.id)
+                packageItem.nodes.forEach { child -> addSubtreeIds(child) }
+            } else {
+                packageItem.nodes.forEach { child -> findSelectedSubtrees(child) }
+            }
+        }
+        val targetIds = currentTargetPkg?.let { currentTargetPath.map { node -> node.id }.toSet() + it.id } ?: emptySet()
+        val targetInsideSelectedSubtree = targetIds.any { selectedSubtreeIds.contains(it) }
+        val canMoveHere = currentTargetPkg != null &&
+            !movingRootPackageIds.contains(currentTargetPkg.id) &&
+            !targetInsideSelectedSubtree
+
 
         AlertDialog(
             onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
@@ -4978,24 +5045,81 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     OutlinedTextField(shape = RectangleShape, value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Spacer(Modifier.height(8.dp))
                     if (currentTargetPkg != null) {
+                        if (!canMoveHere) {
+                            Text(
+                                "Choose a destination outside the selected item.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                            OutlinedButton(shape = RectangleShape, onClick = { if (currentTargetPath.isNotEmpty()) transferNodePathIds = transferNodePathIds.dropLast(1) else transferTargetPkgId = null }) { Text("← Back") }
-                            Spacer(Modifier.weight(1f))
-                            OutlinedButton(shape = RectangleShape, onClick = {
-                                val extracted = mutableListOf<Node>()
-                                fun extractNodes(nodes: MutableList<Node>, ids: Set<String>, ext: MutableList<Node>) {
-                                    val it = nodes.iterator(); while (it.hasNext()) { val n = it.next(); if (ids.contains(n.id)) { ext.add(n); it.remove() } else { extractNodes(n.nodes, ids, ext) } }
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                enabled = canMoveHere,
+                                onClick = {
+                                    val extractedNodes = mutableListOf<Node>()
+                                    fun extractNodes(nodes: MutableList<Node>, ids: Set<String>) {
+                                        val iterator = nodes.iterator()
+                                        while (iterator.hasNext()) {
+                                            val node = iterator.next()
+                                            if (ids.contains(node.id)) {
+                                                extractedNodes.add(node)
+                                                iterator.remove()
+                                            } else {
+                                                extractNodes(node.nodes, ids)
+                                            }
+                                        }
+                                    }
+                                    packages.forEach { packageItem ->
+                                        extractNodes(packageItem.nodes, selectedNodeIds)
+                                    }
+
+                                    val movedRootNodes = movingRootPackages.map { packageItem ->
+                                        Node(
+                                            id = packageItem.id,
+                                            title = packageItem.title,
+                                            nodes = packageItem.nodes.map { deepCopy(it) }.toMutableList(),
+                                            isMarked = packageItem.isMarked,
+                                            subtitle = packageItem.subtitle,
+                                            content = packageItem.content,
+                                            customFields = packageItem.customFields.toMutableMap(),
+                                            contentLinks = packageItem.contentLinks.toMutableList(),
+                                            contentFormats = packageItem.contentFormats.toMutableList(),
+                                            contentImages = packageItem.contentImages.toMutableList(),
+                                            contentFiles = packageItem.contentFiles.toMutableList(),
+                                            tags = packageItem.tags.toMutableList()
+                                        )
+                                    }
+
+                                    if (movingRootPackageIds.isNotEmpty()) {
+                                        packages = packages.filterNot { movingRootPackageIds.contains(it.id) }
+                                    }
+                                    currentTargetNodes.addAll(movedRootNodes)
+                                    currentTargetNodes.addAll(extractedNodes)
+                                    val movedCount = movedRootNodes.size + extractedNodes.size
+                                    saveData()
+                                    showTransferDialog = false
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                    transferTargetPkgId = null
+                                    transferNodePathIds = emptyList()
+                                    Toast.makeText(
+                                        context,
+                                        "Moved $movedCount item(s) to ${currentTargetPkg?.title}.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
-                                packages.forEach { extractNodes(it.nodes, selectedNodeIds, extracted) }
-                                currentTargetNodes.addAll(extracted); saveData(); showTransferDialog = false; selectionMode = false; selectedNodeIds = emptySet()
-                                Toast.makeText(context, "Transferred to ${currentTargetPkg.title}!", Toast.LENGTH_SHORT).show()
-                            }) { Text("Transfer Here") }
+                            ) { Text("Move here") }
                         }
                         Divider()
                     }
                     LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
                         if (currentTargetPkg == null) {
-                            val filteredPkgs = packages.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
+                            val filteredPkgs = packages.filter {
+                                !movingRootPackageIds.contains(it.id) &&
+                                    it.title.contains(transferSearchQuery, ignoreCase = true)
+                            }
                             items(filteredPkgs) { pkg -> OutlinedButton(shape = RectangleShape, onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
                         } else {
                             val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
