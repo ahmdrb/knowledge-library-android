@@ -2995,7 +2995,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         .fillMaxWidth()
                         .statusBarsPadding()
                 ) {
-                } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3097,7 +3096,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         )
                     }
-                }
 
                 }
             }
