@@ -2987,108 +2987,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (selectedPkgId != null && selectedPkg != null) Modifier.statusBarsPadding()
-                        else Modifier
-                    )
-            ) {
-                if (selectedPkgId == null || selectedPkg == null) {
-                    TopAppBar(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
-                        title = {
-                            Box {
-                                TextButton(
-                                    shape = RectangleShape,
-                                    onClick = { showWorkspaceMenu = true },
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            activeWorkspace?.name ?: "My Universe",
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text("  ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = showWorkspaceMenu,
-                                    onDismissRequest = { showWorkspaceMenu = false }
-                                ) {
-                                    workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        showWorkspaceMenu = false
-                                                        switchWorkspace(workspace.id)
-                                                    },
-                                                    onLongClick = {
-                                                        if (isEditMode) {
-                                                            showWorkspaceMenu = false
-                                                            workspaceActionTargetId = workspace.id
-                                                            showWorkspaceActions = true
-                                                        }
-                                                    }
-                                                )
-                                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                        ) {
-                                            Text(
-                                                workspace.name,
-                                                fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        }
-                                    }
-                                    Divider()
-                                    DropdownMenuItem(
-                                        text = { Text("Workspace overview") },
-                                        onClick = {
-                                            showWorkspaceMenu = false
-                                            showWorkspaceOverview = true
-                                        }
-                                    )
-                                    if (isEditMode) {
-                                        Divider()
-                                        DropdownMenuItem(
-                                            text = { Text("New workspace") },
-                                            onClick = {
-                                                showWorkspaceMenu = false
-                                                newWorkspaceName = ""
-                                                showCreateWorkspaceDialog = true
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        actions = {
-                            OutlinedButton(
-                                shape = RectangleShape,
-                                onClick = {
-                                    val enteringEditMode = !isEditMode
-                                    isEditMode = enteringEditMode
-                                    if (!enteringEditMode) {
-                                        selectionMode = false
-                                        selectedNodeIds = emptySet()
-                                        showHomeActionsMenu = false
-                                        showAddCollectionDialog = false
-                                        showAddNodeDialog = false
-                                        showPasteDialog = false
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text(if (isEditMode) "Done" else "Edit", maxLines = 1, softWrap = false)
-                            }
-                        }
-                    )
+            if (selectedPkgId == null || selectedPkg == null) {
+                Spacer(Modifier.statusBarsPadding())
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                ) {
                 } else {
                     Row(
                         modifier = Modifier
@@ -3193,6 +3099,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
 
+                }
             }
         },
         bottomBar = {
@@ -3382,24 +3289,72 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             },
                             label = { Text("All") }
                         )
-                        FlatFilterOption(
-                            selected = searchFilterPkgId != null,
-                            onClick = {
-                                selectedTagFilter = null
-                                filterSearchQuery = ""
-                                showFilterDialog = true
-                            },
-                            label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (searchFilterPkgId != null) (packages.find { it.id == searchFilterPkgId }?.title ?: "Items") else "Items")
-                                    if (searchFilterPkgId != null) {
-                                        Text(" ✕", modifier = Modifier.padding(start = 4.dp).clickable { searchFilterPkgId = null })
-                                    } else {
-                                        Text(" ▼")
+                        Box {
+                            FlatFilterOption(
+                                selected = false,
+                                onClick = { showWorkspaceMenu = true },
+                                label = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            activeWorkspace?.name ?: "My Universe",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                            )
+                            DropdownMenu(
+                                expanded = showWorkspaceMenu,
+                                onDismissRequest = { showWorkspaceMenu = false }
+                            ) {
+                                workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .combinedClickable(
+                                                onClick = {
+                                                    showWorkspaceMenu = false
+                                                    switchWorkspace(workspace.id)
+                                                },
+                                                onLongClick = {
+                                                    if (isEditMode) {
+                                                        showWorkspaceMenu = false
+                                                        workspaceActionTargetId = workspace.id
+                                                        showWorkspaceActions = true
+                                                    }
+                                                }
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    ) {
+                                        Text(
+                                            workspace.name,
+                                            fontWeight = if (workspace.id == activeWorkspaceId) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                                Divider()
+                                DropdownMenuItem(
+                                    text = { Text("Workspace overview") },
+                                    onClick = {
+                                        showWorkspaceMenu = false
+                                        showWorkspaceOverview = true
+                                    }
+                                )
+                                if (isEditMode) {
+                                    Divider()
+                                    DropdownMenuItem(
+                                        text = { Text("New workspace") },
+                                        onClick = {
+                                            showWorkspaceMenu = false
+                                            newWorkspaceName = ""
+                                            showCreateWorkspaceDialog = true
+                                        }
+                                    )
+                                }
                             }
-                        )
+                        }
                         FlatFilterOption(
                             selected = searchScope == "concepts" && !showStarredOnly && selectedTagFilter == null,
                             onClick = {
@@ -3427,6 +3382,29 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     Text(selectedTagFilter?.let { "#$it" } ?: "Tags")
                                     if (selectedTagFilter != null) Text(" ✕", modifier = Modifier.clickable { selectedTagFilter = null })
                                 }
+                            }
+                        )
+                        FlatFilterOption(
+                            selected = isEditMode,
+                            onClick = {
+                                val enteringEditMode = !isEditMode
+                                isEditMode = enteringEditMode
+                                if (!enteringEditMode) {
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                    showHomeActionsMenu = false
+                                    showAddCollectionDialog = false
+                                    showAddNodeDialog = false
+                                    showPasteDialog = false
+                                }
+                            },
+                            label = {
+                                Text(
+                                    if (isEditMode) "Done" else "Edit",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         )
                     }
