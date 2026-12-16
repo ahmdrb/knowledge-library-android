@@ -3616,21 +3616,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 .clickable { selectedPkgId = pkg.id; currentPathIds = emptyList() }
                                                 .padding(vertical = 8.dp)
                                         ) {
-                                            Text(pkg.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                pkg.title + childCountSuperscript(pkg.nodes.size),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                             if (pkg.subtitle.isNotBlank()) {
                                                 Spacer(Modifier.height(4.dp))
                                                 Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                        }
-                                        val visibleChildCount = pkg.nodes.size
-                                        if (visibleChildCount > 0) {
-                                            Text(
-                                                visibleChildCount.toString(),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
-                                            )
                                         }
                                         if (isEditMode) {
                                             OutlinedButton(shape = RectangleShape, onClick = {
@@ -5704,6 +5698,25 @@ fun FlatFilterOption(
     }
 }
 
+fun childCountSuperscript(count: Int): String {
+    if (count <= 0) return ""
+    return count.toString().map { digit ->
+        when (digit) {
+            '0' -> '⁰'
+            '1' -> '¹'
+            '2' -> '²'
+            '3' -> '³'
+            '4' -> '⁴'
+            '5' -> '⁵'
+            '6' -> '⁶'
+            '7' -> '⁷'
+            '8' -> '⁸'
+            '9' -> '⁹'
+            else -> digit
+        }
+    }.joinToString("")
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NodeRow(
@@ -5734,7 +5747,7 @@ fun NodeRow(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        node.title,
+                        node.title + childCountSuperscript(visibleChildCount),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
@@ -5749,15 +5762,6 @@ fun NodeRow(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-                if (visibleChildCount > 0) {
-                    Text(
-                        visibleChildCount.toString(),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    )
                 }
                 if (isEditMode) {
                     Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
