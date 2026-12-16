@@ -2288,72 +2288,89 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
-    fun permanentlyDeleteItem(itemId: String): Boolean {
-        val attachmentNames = linkedSetOf<String>()
+    fun permanentlyDeleteItems(itemIds: Set<String>): Int {
+        if (itemIds.isEmpty()) return 0
+
         val removedIds = linkedSetOf<String>()
-        fun collectNode(node: Node) {
+        val removedRequestedIds = linkedSetOf<String>()
+
+        fun collectSubtree(node: Node) {
             removedIds.add(node.id)
-            node.contentImages.forEach { attachmentNames.add(it.fileName) }
-            node.contentFiles.forEach { attachmentNames.add(it.fileName) }
-            node.nodes.forEach { child -> collectNode(child) }
-        }
-        val root = packages.firstOrNull { it.id == itemId }
-        if (root != null) {
-            removedIds.add(root.id)
-            root.contentImages.forEach { attachmentNames.add(it.fileName) }
-            root.contentFiles.forEach { attachmentNames.add(it.fileName) }
-            root.nodes.forEach { child -> collectNode(child) }
-            packages = packages.filterNot { it.id == itemId }
-        } else {
-            var found = false
-            fun removeFrom(nodes: MutableList<Node>): Boolean {
-                val target = nodes.firstOrNull { it.id == itemId }
-                if (target != null) {
-                    collectNode(target)
-                    nodes.remove(target)
-                    return true
-                }
-                for (node in nodes) {
-                    if (removeFrom(node.nodes)) return true
-                }
-                return false
-            }
-            for (owner in packages) {
-                if (removeFrom(owner.nodes)) {
-                    found = true
-                    break
-                }
-            }
-            if (!found) return false
+            node.nodes.forEach { child -> collectSubtree(child) }
         }
 
+        fun removeNodes(
+            source: List<Node>,
+            targets: Set<String>
+        ): Pair<MutableList<Node>, Boolean> {
+            val kept = mutableListOf<Node>()
+            var changed = false
+
+            source.forEach { node ->
+                if (targets.contains(node.id)) {
+                    collectSubtree(node)
+                    removedRequestedIds.add(node.id)
+                    changed = true
+                } else {
+                    val (remainingChildren, childrenChanged) = removeNodes(node.nodes, targets)
+                    if (childrenChanged) {
+                        val updatedNode = deepCopy(node)
+                        updatedNode.nodes = remainingChildren
+                        kept.add(updatedNode)
+                        changed = true
+                    } else {
+                        kept.add(node)
+                    }
+                }
+            }
+
+            return kept to changed
+        }
+
+        val updatedPackages = mutableListOf<LibraryPackage>()
+        packages.forEach { pkg ->
+            if (itemIds.contains(pkg.id)) {
+                removedIds.add(pkg.id)
+                removedRequestedIds.add(pkg.id)
+                pkg.nodes.forEach { child -> collectSubtree(child) }
+            } else {
+                val (remainingChildren, childrenChanged) = removeNodes(pkg.nodes, itemIds)
+                if (childrenChanged) {
+                    val updatedPackage = LibraryPackage.fromJson(pkg.toJson())
+                    updatedPackage.nodes = remainingChildren
+                    updatedPackages.add(updatedPackage)
+                } else {
+                    updatedPackages.add(pkg)
+                }
+            }
+        }
+
+        if (removedRequestedIds.isEmpty()) return 0
+
+        // Clear selection and repair navigation before publishing the new tree.
+        selectionMode = false
+        selectedNodeIds = emptySet()
+        pendingPermanentDeleteIds = emptySet()
+        showPermanentDeleteDialog = false
+
+        val selectedRootWasRemoved = selectedPkgId?.let { removedIds.contains(it) } == true
+        if (selectedRootWasRemoved) {
+            selectedPkgId = null
+            currentPathIds = emptyList()
+        } else if (currentPathIds.any { removedIds.contains(it) }) {
+            currentPathIds = currentPathIds.takeWhile { !removedIds.contains(it) }
+        }
+
+        packages = updatedPackages
         relationships = relationships.filterNot {
             removedIds.contains(it.sourceItemId) || removedIds.contains(it.targetItemId)
         }
 
-        val remainingNames = linkedSetOf<String>()
-        packages.forEach { pkg ->
-            pkg.contentImages.forEach { remainingNames.add(it.fileName) }
-            pkg.contentFiles.forEach { remainingNames.add(it.fileName) }
-            fun collectRemaining(nodes: List<Node>) {
-                nodes.forEach { node ->
-                    node.contentImages.forEach { remainingNames.add(it.fileName) }
-                    node.contentFiles.forEach { remainingNames.add(it.fileName) }
-                    collectRemaining(node.nodes)
-                }
-            }
-            collectRemaining(pkg.nodes)
-        }
-        val attachmentDir = File(context.filesDir, "attachments")
-        attachmentNames.filter { it.isNotBlank() && !remainingNames.contains(it) }
-            .forEach { name ->
-                if (name == File(name).name && !name.contains("..")) {
-                    File(attachmentDir, name).delete()
-                }
-            }
+        // Persist the completed tree mutation once, after all state is consistent.
         saveData(markAsEdited = false)
         saveRelationships()
-        return true
+
+        return removedRequestedIds.size
     }
 
     fun openItemReference(reference: ItemReference) {
@@ -4474,19 +4491,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 OutlinedButton(
                     shape = RectangleShape,
                     onClick = {
-                        val ids = pendingPermanentDeleteIds.toList()
-                        var deletedCount = 0
-                        ids.forEach { id -> if (permanentlyDeleteItem(id)) deletedCount++ }
-                        showPermanentDeleteDialog = false
-                        pendingPermanentDeleteIds = emptySet()
-                        selectionMode = false
-                        selectedNodeIds = emptySet()
-                        if (deleteReturnsToWorkspace) clearWorkspaceNavigation()
+                        val ids = pendingPermanentDeleteIds.toSet()
+                        val returnHomeAfterDelete = deleteReturnsToWorkspace
+                        val deletedCount = permanentlyDeleteItems(ids)
                         deleteReturnsToWorkspace = false
+
+                        if (returnHomeAfterDelete) clearWorkspaceNavigation()
+
                         Toast.makeText(
                             context,
                             if (deletedCount == 1) "Item permanently deleted"
-                            else "$deletedCount items permanently deleted",
+                            else if (deletedCount > 1) "$deletedCount items permanently deleted"
+                            else "No matching items were found to delete",
                             Toast.LENGTH_SHORT
                         ).show()
                     },
