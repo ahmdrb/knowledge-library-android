@@ -1450,13 +1450,13 @@ class MainActivity : ComponentActivity() {
                 outline = Color(0xFF8D8D8D), error = Color(0xFFDA1E28), onError = Color.White
             )
             val carbonDark = darkColorScheme(
-                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF002D9C),
-                primaryContainer = Color(0xFF002D9C), onPrimaryContainer = Color(0xFFD0E2FF),
-                secondary = Color(0xFFC6C6C6), onSecondary = Color(0xFF262626),
-                background = Color(0xFF161616), onBackground = Color(0xFFF4F4F4),
-                surface = Color(0xFF262626), onSurface = Color(0xFFF4F4F4),
-                surfaceVariant = Color(0xFF393939), onSurfaceVariant = Color(0xFFC6C6C6),
-                outline = Color(0xFF6F6F6F), error = Color(0xFFFF8389), onError = Color(0xFF161616)
+                primary = Color(0xFF78A9FF), onPrimary = Color(0xFF0D1018),
+                primaryContainer = Color(0xFF1D3552), onPrimaryContainer = Color(0xFFDCE9F7),
+                secondary = Color(0xFFAAB4BF), onSecondary = Color(0xFF141A1F),
+                background = Color(0xFF0D1018), onBackground = Color(0xFFE9EDF2),
+                surface = Color(0xFF141A1F), onSurface = Color(0xFFE9EDF2),
+                surfaceVariant = Color(0xFF1C252B), onSurfaceVariant = Color(0xFFA1ABB6),
+                outline = Color(0xFF29323A), error = Color(0xFFFF8389), onError = Color(0xFF0D1018)
             )
             val carbonShapes = Shapes(
                 small = RoundedCornerShape(0.dp),
@@ -5758,9 +5758,6 @@ fun NodeRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
-                }
-                if (!isEditMode) {
-                    Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 12.dp))
                 }
                 if (isEditMode) {
                     Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
