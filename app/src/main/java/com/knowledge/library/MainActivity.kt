@@ -1484,6 +1484,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    var dataRevision by remember { mutableStateOf(0) }
 
     var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
     var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
@@ -1908,7 +1909,41 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         // Keep the same item objects alive while a TextField is being edited.
         // Replacing each node here caused the active editor to lose its input state.
         packages = packages.toList()
+        dataRevision++
         refreshCounter++
+    }
+
+    fun offerUndo(
+        message: String,
+        previousPackages: List<LibraryPackage>,
+        previousRelationships: List<ItemRelationship>,
+        workspaceId: String?,
+        revisionAfterAction: Int
+    ) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Undo",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                if (activeWorkspaceId != workspaceId || dataRevision != revisionAfterAction) {
+                    Toast.makeText(
+                        context,
+                        "Undo is unavailable because the workspace has changed since that action.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    packages = deepCopyPackages(previousPackages)
+                    relationships = previousRelationships.toList()
+                    saveData(markAsEdited = false)
+                    saveRelationships()
+                    Toast.makeText(context, "Action undone", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     fun normalizeManagedTag(raw: String): String =
@@ -3102,7 +3137,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         },
         bottomBar = {
             if (selectionMode) {
-                BottomAppBar {
+                BottomAppBar(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    tonalElevation = 0.dp
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -4488,18 +4527,25 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     onClick = {
                         val ids = pendingPermanentDeleteIds.toSet()
                         val returnHomeAfterDelete = deleteReturnsToWorkspace
+                        val beforeDeletePackages = deepCopyPackages(packages)
+                        val beforeDeleteRelationships = relationships.toList()
+                        val beforeDeleteWorkspaceId = activeWorkspaceId
                         val deletedCount = permanentlyDeleteItems(ids)
                         deleteReturnsToWorkspace = false
 
                         if (returnHomeAfterDelete) clearWorkspaceNavigation()
 
-                        Toast.makeText(
-                            context,
-                            if (deletedCount == 1) "Item permanently deleted"
-                            else if (deletedCount > 1) "$deletedCount items permanently deleted"
-                            else "No matching items were found to delete",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        if (deletedCount > 0) {
+                            offerUndo(
+                                message = if (deletedCount == 1) "Item deleted" else "$deletedCount items deleted",
+                                previousPackages = beforeDeletePackages,
+                                previousRelationships = beforeDeleteRelationships,
+                                workspaceId = beforeDeleteWorkspaceId,
+                                revisionAfterAction = dataRevision
+                            )
+                        } else {
+                            Toast.makeText(context, "No matching items were found to delete", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete permanently") }
@@ -5058,6 +5104,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 shape = RectangleShape,
                                 enabled = canMoveHere,
                                 onClick = {
+                                    val beforeMovePackages = deepCopyPackages(packages)
+                                    val beforeMoveRelationships = relationships.toList()
+                                    val beforeMoveWorkspaceId = activeWorkspaceId
+
                                     val extractedNodes = mutableListOf<Node>()
                                     fun extractNodes(nodes: MutableList<Node>, ids: Set<String>) {
                                         val iterator = nodes.iterator()
@@ -5104,11 +5154,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     selectedNodeIds = emptySet()
                                     transferTargetPkgId = null
                                     transferNodePathIds = emptyList()
-                                    Toast.makeText(
-                                        context,
-                                        "Moved $movedCount item(s) to ${currentTargetPkg?.title}.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    offerUndo(
+                                        message = if (movedCount == 1) "Item moved" else "$movedCount items moved",
+                                        previousPackages = beforeMovePackages,
+                                        previousRelationships = beforeMoveRelationships,
+                                        workspaceId = beforeMoveWorkspaceId,
+                                        revisionAfterAction = dataRevision
+                                    )
                                 }
                             ) { Text("Move here") }
                         }
