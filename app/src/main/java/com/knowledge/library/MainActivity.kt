@@ -2970,7 +2970,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         modifier = Modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (selectedPkgId != null && selectedPkg != null) Modifier.statusBarsPadding()
+                        else Modifier
+                    )
+            ) {
                 if (selectedPkgId == null || selectedPkg == null) {
                     TopAppBar(
                         modifier = Modifier
@@ -3153,15 +3160,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         )
                         FlatToolbarAction(
-                            label = "Delete",
+                            label = "Select all",
                             modifier = Modifier.weight(1f),
                             drawSeparator = false,
-                            color = MaterialTheme.colorScheme.error,
                             onClick = {
-                                val itemId = currentPath.lastOrNull()?.id ?: selectedPkg.id
-                                pendingPermanentDeleteIds = setOf(itemId)
-                                deleteReturnsToWorkspace = true
-                                showPermanentDeleteDialog = true
+                                val ids = nodesToDisplay.map { it.id }.toSet()
+                                if (ids.isEmpty()) {
+                                    Toast.makeText(context, "There are no child items to select.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    selectionMode = true
+                                    selectedNodeIds = ids
+                                }
                             }
                         )
                     }
@@ -3172,41 +3181,65 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         bottomBar = {
             if (selectionMode) {
                 BottomAppBar {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${selectedNodeIds.size} selected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                            if (selectedNodeIds.size == 1) {
-                                OutlinedButton(shape = RectangleShape, onClick = {
-                                    val targetId = selectedNodeIds.first()
-                                    fun findTitle(nodes: List<Node>): String? { for (n in nodes) { if (n.id == targetId) return n.title; val f = findTitle(n.nodes); if (f != null) return f }; return null }
-                                    renameTargetId = targetId; renameText = findTitle(packages.flatMap { it.nodes }) ?: ""; isRenamingCollection = false; showRenameDialog = true
-                                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Rename", fontSize = 13.sp) }
-                            }
-                            OutlinedButton(shape = RectangleShape, onClick = { transferTargetPkgId = null; transferNodePathIds = emptyList(); transferSearchQuery = ""; showTransferDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Transfer", fontSize = 13.sp) }
-                            
-                            OutlinedButton(shape = RectangleShape, onClick = {
-                                fun toggleMark(nodes: MutableList<Node>) { nodes.forEach { if (selectedNodeIds.contains(it.id)) it.isMarked = !it.isMarked; toggleMark(it.nodes) } }
-                                packages.forEach { toggleMark(it.nodes) }; saveData(); selectionMode = false; selectedNodeIds = emptySet()
-                                Toast.makeText(context, "Toggled Marks!", Toast.LENGTH_SHORT).show()
-                            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Mark", fontSize = 13.sp) }
-
-                            OutlinedButton(shape = RectangleShape, onClick = { if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) selectedNodeIds = emptySet() else selectedNodeIds = nodesToDisplay.map { it.id }.toSet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selectedNodeIds.size == nodesToDisplay.size && nodesToDisplay.isNotEmpty()) "Clear" else "Select All", fontSize = 13.sp) }
-                            
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${selectedNodeIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             OutlinedButton(
                                 shape = RectangleShape,
                                 onClick = {
-                                    pendingPermanentDeleteIds = selectedNodeIds.toSet()
-                                    deleteReturnsToWorkspace = false
-                                    showPermanentDeleteDialog = true
+                                    if (selectedNodeIds.isNotEmpty()) {
+                                        pendingPermanentDeleteIds = selectedNodeIds.toSet()
+                                        deleteReturnsToWorkspace = false
+                                        showPermanentDeleteDialog = true
+                                    }
                                 },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) { Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-                            OutlinedButton(shape = RectangleShape, onClick = { selectionMode = false; selectedNodeIds = emptySet() }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("✕", fontSize = 15.sp) }
+                                enabled = selectedNodeIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                            }
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                onClick = {
+                                    if (selectedNodeIds.isNotEmpty()) {
+                                        transferTargetPkgId = null
+                                        transferNodePathIds = emptyList()
+                                        transferSearchQuery = ""
+                                        showTransferDialog = true
+                                    }
+                                },
+                                enabled = selectedNodeIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Move", fontSize = 13.sp)
+                            }
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                onClick = {
+                                    selectionMode = false
+                                    selectedNodeIds = emptySet()
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Cancel", fontSize = 13.sp)
+                            }
                         }
                     }
                 }
             }
-        }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -4385,7 +4418,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     itemsIndexed(visiblePageChildren, key = { _, node -> node.id }) { index, node ->
                         NodeRow(node, 0, index, visiblePageChildren.size, isEditMode, selectionMode, selectedNodeIds,
                             onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
-                            onLongPress = { if (isEditMode) { selectionMode = true; selectedNodeIds = selectedNodeIds + node.id } },
+                            onLongPress = {
+                                selectionMode = true
+                                selectedNodeIds = selectedNodeIds + node.id
+                            },
                             onClick = {
                                 if (selectionMode) {
                                     selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
@@ -5700,7 +5736,7 @@ fun NodeRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .combinedClickable(onClick = onClick, onLongClick = { if (isEditMode) onLongPress(node) })
+                    .combinedClickable(onClick = onClick, onLongClick = { onLongPress(node) })
                     .padding(start = 16.dp + (depth * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
