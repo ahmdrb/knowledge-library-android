@@ -1488,6 +1488,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
     var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var expandedItemIds by remember(activeWorkspaceId) { mutableStateOf<Set<String>>(emptySet()) }
     var showWorkspaceMenu by remember { mutableStateOf(false) }
     var showWorkspaceOverview by remember { mutableStateOf(false) }
     var workspaceActionTargetId by remember { mutableStateOf<String?>(null) }
@@ -3699,69 +3700,144 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(sortedPackages, key = { it.id }) { pkg ->
                                 FlatSection(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
-                                                else MaterialTheme.colorScheme.surface
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        if (selectionMode) {
-                                                            selectedNodeIds = if (selectedNodeIds.contains(pkg.id)) {
-                                                                selectedNodeIds - pkg.id
+                                                .fillMaxWidth()
+                                                .background(
+                                                    if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
+                                                    else MaterialTheme.colorScheme.surface
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (pkg.nodes.isNotEmpty()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(28.dp)
+                                                        .clickable {
+                                                            expandedItemIds = if (expandedItemIds.contains(pkg.id)) {
+                                                                expandedItemIds - pkg.id
                                                             } else {
-                                                                selectedNodeIds + pkg.id
+                                                                expandedItemIds + pkg.id
                                                             }
-                                                        } else {
-                                                            selectedPkgId = pkg.id
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        if (expandedItemIds.contains(pkg.id)) "⌄" else "›",
+                                                        fontSize = 22.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(Modifier.width(28.dp))
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            if (selectionMode) {
+                                                                selectedNodeIds = if (selectedNodeIds.contains(pkg.id)) {
+                                                                    selectedNodeIds - pkg.id
+                                                                } else {
+                                                                    selectedNodeIds + pkg.id
+                                                                }
+                                                            } else {
+                                                                selectedPkgId = pkg.id
+                                                                currentPathIds = emptyList()
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            selectionMode = true
+                                                            selectedPkgId = null
                                                             currentPathIds = emptyList()
+                                                            selectedNodeIds = setOf(pkg.id)
+                                                        }
+                                                    )
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    pkg.title + childCountSuperscript(pkg.nodes.size),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                if (pkg.subtitle.isNotBlank()) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            if (isEditMode) {
+                                                OutlinedButton(
+                                                    shape = RectangleShape,
+                                                    onClick = {
+                                                        pkg.isMarked = !pkg.isMarked
+                                                        saveData()
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        if (pkg.isMarked) "★" else "☆",
+                                                        color = if (pkg.isMarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                                                        fontSize = 20.sp
+                                                    )
+                                                }
+                                            } else if (pkg.isMarked) {
+                                                Text("★", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 12.dp))
+                                            }
+                                        }
+
+                                        if (expandedItemIds.contains(pkg.id)) {
+                                            pkg.nodes.forEachIndexed { childIndex, child ->
+                                                NodeRow(
+                                                    node = child,
+                                                    depth = 1,
+                                                    index = childIndex,
+                                                    totalItems = pkg.nodes.size,
+                                                    siblings = pkg.nodes,
+                                                    isEditMode = isEditMode,
+                                                    selectionMode = selectionMode,
+                                                    selectedNodeIds = selectedNodeIds,
+                                                    expandedItemIds = expandedItemIds,
+                                                    pathToNode = listOf(child.id),
+                                                    onToggleExpand = { itemId ->
+                                                        expandedItemIds = if (expandedItemIds.contains(itemId)) {
+                                                            expandedItemIds - itemId
+                                                        } else {
+                                                            expandedItemIds + itemId
                                                         }
                                                     },
-                                                    onLongClick = {
+                                                    onSelect = { id, selected ->
+                                                        selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id
+                                                    },
+                                                    onLongPress = { selectedNode ->
                                                         selectionMode = true
                                                         selectedPkgId = null
                                                         currentPathIds = emptyList()
-                                                        selectedNodeIds = setOf(pkg.id)
+                                                        selectedNodeIds = selectedNodeIds + selectedNode.id
+                                                    },
+                                                    onOpenNodePath = { path ->
+                                                        selectedPkgId = pkg.id
+                                                        currentPathIds = path
+                                                    },
+                                                    onMoveItems = { siblingList, from, to ->
+                                                        if (from in siblingList.indices && to in siblingList.indices) {
+                                                            val moved = siblingList.removeAt(from)
+                                                            siblingList.add(to.coerceIn(0, siblingList.size), moved)
+                                                            saveData()
+                                                        }
+                                                    },
+                                                    onMark = { markedNode ->
+                                                        markedNode.isMarked = !markedNode.isMarked
+                                                        saveData()
                                                     }
                                                 )
-                                                .padding(vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                pkg.title + childCountSuperscript(pkg.nodes.size),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            if (pkg.subtitle.isNotBlank()) {
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                        }
-                                        if (isEditMode) {
-                                            OutlinedButton(shape = RectangleShape, onClick = {
-                                                pkg.isMarked = !pkg.isMarked
-                                                saveData()
-                                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                                                Text(
-                                                    if (pkg.isMarked) "★" else "☆",
-                                                    color = if (pkg.isMarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
-                                                    fontSize = 20.sp
-                                                )
-                                            }
-                                        } else if (pkg.isMarked) {
-                                            Text("★", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 12.dp))
                                         }
                                     }
                                 }
-                            }
-                        }
+                            }                        }
                     }
                 }
             } else {
@@ -4522,32 +4598,43 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                     }
                     itemsIndexed(visiblePageChildren, key = { _, node -> node.id }) { index, node ->
-                        NodeRow(node, 0, index, visiblePageChildren.size, isEditMode, selectionMode, selectedNodeIds,
-                            onSelect = { id, selected -> selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id },
-                            onLongPress = {
-                                selectionMode = true
-                                selectedNodeIds = selectedNodeIds + node.id
-                            },
-                            onClick = {
-                                if (selectionMode) {
-                                    selectedNodeIds = if (selectedNodeIds.contains(node.id)) selectedNodeIds - node.id else selectedNodeIds + node.id
+                        NodeRow(
+                            node = node,
+                            depth = 1,
+                            index = index,
+                            totalItems = visiblePageChildren.size,
+                            siblings = pageChildren,
+                            isEditMode = isEditMode,
+                            selectionMode = selectionMode,
+                            selectedNodeIds = selectedNodeIds,
+                            expandedItemIds = expandedItemIds,
+                            pathToNode = currentPathIds + node.id,
+                            onToggleExpand = { itemId ->
+                                expandedItemIds = if (expandedItemIds.contains(itemId)) {
+                                    expandedItemIds - itemId
                                 } else {
-
-                                    currentPathIds = currentPathIds + node.id
+                                    expandedItemIds + itemId
                                 }
                             },
-                            onMove = { from, to ->
-                                if (from in visiblePageChildren.indices && to in visiblePageChildren.indices) {
-                                    val moved = visiblePageChildren[from]
-                                    pageChildren.remove(moved)
-                                    val remainingVisible = pageChildren
-                                    val target = remainingVisible.getOrNull(to)
-                                    val targetIndex = if (target != null) pageChildren.indexOf(target) else pageChildren.size
-                                    pageChildren.add(targetIndex.coerceIn(0, pageChildren.size), moved)
+                            onSelect = { id, selected ->
+                                selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id
+                            },
+                            onLongPress = { selectedNode ->
+                                selectionMode = true
+                                selectedNodeIds = selectedNodeIds + selectedNode.id
+                            },
+                            onOpenNodePath = { path -> currentPathIds = path },
+                            onMoveItems = { siblingList, from, to ->
+                                if (from in siblingList.indices && to in siblingList.indices) {
+                                    val moved = siblingList.removeAt(from)
+                                    siblingList.add(to.coerceIn(0, siblingList.size), moved)
                                     saveData()
                                 }
                             },
-                            onMark = { node.isMarked = !node.isMarked; saveData() }
+                            onMark = { markedNode ->
+                                markedNode.isMarked = !markedNode.isMarked
+                                saveData()
+                            }
                         )
                     }
                 }
@@ -5950,14 +6037,35 @@ fun childCountSuperscript(count: Int): String {
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NodeRow(
-    node: Node, depth: Int, index: Int, totalItems: Int, isEditMode: Boolean, selectionMode: Boolean, selectedNodeIds: Set<String>, 
-    onSelect: (String, Boolean) -> Unit, onLongPress: (Node) -> Unit, onClick: () -> Unit, onMove: (Int, Int) -> Unit, onMark: (Node) -> Unit
+    node: Node,
+    depth: Int,
+    index: Int,
+    totalItems: Int,
+    siblings: MutableList<Node>,
+    isEditMode: Boolean,
+    selectionMode: Boolean,
+    selectedNodeIds: Set<String>,
+    expandedItemIds: Set<String>,
+    pathToNode: List<String>,
+    onToggleExpand: (String) -> Unit,
+    onSelect: (String, Boolean) -> Unit,
+    onLongPress: (Node) -> Unit,
+    onOpenNodePath: (List<String>) -> Unit,
+    onMoveItems: (MutableList<Node>, Int, Int) -> Unit,
+    onMark: (Node) -> Unit
 ) {
     var offsetY by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     val isSelected = selectedNodeIds.contains(node.id)
     val visibleChildCount = node.nodes.size
-    val bgColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else if (offsetY != 0f) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+    val isExpanded = expandedItemIds.contains(node.id)
+    val bgColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else if (offsetY != 0f) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
 
     Column(
         modifier = Modifier
@@ -5972,9 +6080,35 @@ fun NodeRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .combinedClickable(onClick = onClick, onLongClick = { onLongPress(node) })
-                    .padding(start = 16.dp + (depth * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .combinedClickable(
+                        onClick = {
+                            if (selectionMode) {
+                                onSelect(node.id, !selectedNodeIds.contains(node.id))
+                            } else {
+                                onOpenNodePath(pathToNode)
+                            }
+                        },
+                        onLongClick = { onLongPress(node) }
+                    )
+                    .padding(start = 12.dp + (depth * 16).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
+                if (visibleChildCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .width(28.dp)
+                            .clickable { onToggleExpand(node.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (isExpanded) "⌄" else "›",
+                            fontSize = 22.sp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(28.dp))
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         node.title + childCountSuperscript(visibleChildCount),
@@ -5993,16 +6127,57 @@ fun NodeRow(
                         )
                     }
                 }
-                if (isEditMode) {
-                    Text(if (node.isMarked) "★" else "☆", fontSize = 18.sp, modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp))
 
-                    Text("≡", fontSize = 22.sp, color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragEnd = { val rowsMoved = (offsetY / rowHeightPx).roundToInt(); val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1); if (targetIndex != index) onMove(index, targetIndex); offsetY = 0f },
-                            onDragCancel = { offsetY = 0f }, onDrag = { change, dragAmount -> change.consume(); offsetY += dragAmount.y }
-                        )
-                    })
+                if (isEditMode) {
+                    Text(
+                        if (node.isMarked) "★" else "☆",
+                        fontSize = 18.sp,
+                        modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp)
+                    )
+                    Text(
+                        "≡",
+                        fontSize = 22.sp,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(horizontal = 12.dp).pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    val rowsMoved = (offsetY / rowHeightPx).roundToInt()
+                                    val targetIndex = (index + rowsMoved).coerceIn(0, totalItems - 1)
+                                    if (targetIndex != index) onMoveItems(siblings, index, targetIndex)
+                                    offsetY = 0f
+                                },
+                                onDragCancel = { offsetY = 0f },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    offsetY += dragAmount.y
+                                }
+                            )
+                        }
+                    )
                 }
+            }
+        }
+
+        if (isExpanded && node.nodes.isNotEmpty()) {
+            node.nodes.forEachIndexed { childIndex, child ->
+                NodeRow(
+                    node = child,
+                    depth = depth + 1,
+                    index = childIndex,
+                    totalItems = node.nodes.size,
+                    siblings = node.nodes,
+                    isEditMode = isEditMode,
+                    selectionMode = selectionMode,
+                    selectedNodeIds = selectedNodeIds,
+                    expandedItemIds = expandedItemIds,
+                    pathToNode = pathToNode + child.id,
+                    onToggleExpand = onToggleExpand,
+                    onSelect = onSelect,
+                    onLongPress = onLongPress,
+                    onOpenNodePath = onOpenNodePath,
+                    onMoveItems = onMoveItems,
+                    onMark = onMark
+                )
             }
         }
     }
