@@ -6077,12 +6077,13 @@ fun NodeRow(
                         },
                         onLongClick = { onLongPress(node) }
                     )
-                    .padding(start = 8.dp + (depth * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .padding(start = 4.dp + ((depth - 1).coerceAtLeast(0) * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 if (node.nodes.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .width(16.dp)
+                            .height(24.dp)
                             .clickable { onToggleExpand(node.id) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -6099,7 +6100,7 @@ fun NodeRow(
                         )
                     }
                 } else {
-                    Spacer(Modifier.size(24.dp))
+                    Spacer(Modifier.width(16.dp).height(24.dp))
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
