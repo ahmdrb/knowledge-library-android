@@ -3708,7 +3708,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
                                                     else MaterialTheme.colorScheme.surface
                                                 )
-                                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             if (pkg.nodes.isNotEmpty()) {
@@ -3799,7 +3799,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             pkg.nodes.forEachIndexed { childIndex, child ->
                                                 NodeRow(
                                                     node = child,
-                                                    depth = 1,
+                                                    depth = 2,
                                                     index = childIndex,
                                                     totalItems = pkg.nodes.size,
                                                     siblings = pkg.nodes,
