@@ -6078,7 +6078,7 @@ fun NodeRow(
                         },
                         onLongClick = { onLongPress(node) }
                     )
-                    .padding(start = 4.dp + ((depth - 1).coerceAtLeast(0) * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .padding(start = 8.dp + ((depth - 1).coerceAtLeast(0) * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 if (node.nodes.isNotEmpty()) {
                     Box(
