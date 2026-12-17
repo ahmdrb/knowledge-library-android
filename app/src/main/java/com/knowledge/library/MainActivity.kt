@@ -3714,7 +3714,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             if (pkg.nodes.isNotEmpty()) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .width(28.dp)
+                                                        .size(24.dp)
                                                         .clickable {
                                                             expandedItemIds = if (expandedItemIds.contains(pkg.id)) {
                                                                 expandedItemIds - pkg.id
@@ -3726,12 +3726,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 ) {
                                                     Text(
                                                         if (expandedItemIds.contains(pkg.id)) "⌄" else "›",
+                                                        modifier = Modifier.fillMaxWidth(),
                                                         fontSize = 22.sp,
+                                                        lineHeight = 24.sp,
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             } else {
-                                                Spacer(Modifier.width(28.dp))
+                                                Spacer(Modifier.size(24.dp))
                                             }
                                             Column(
                                                 modifier = Modifier
@@ -6091,23 +6094,26 @@ fun NodeRow(
                         },
                         onLongClick = { onLongPress(node) }
                     )
-                    .padding(start = 12.dp + (depth * 16).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    .padding(start = 8.dp + (depth * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 if (visibleChildCount > 0) {
                     Box(
                         modifier = Modifier
-                            .width(28.dp)
+                            .size(24.dp)
                             .clickable { onToggleExpand(node.id) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             if (isExpanded) "⌄" else "›",
+                            modifier = Modifier.fillMaxWidth(),
                             fontSize = 22.sp,
+                            lineHeight = 24.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
-                    Spacer(Modifier.width(28.dp))
+                    Spacer(Modifier.size(24.dp))
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
