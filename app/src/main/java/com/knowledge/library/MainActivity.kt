@@ -3725,8 +3725,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        if (expandedItemIds.contains(pkg.id)) "⌄" else "›",
-                                                        modifier = Modifier.fillMaxWidth(),
+                                                        "›",
+                                                        modifier = Modifier.fillMaxWidth().graphicsLayer {
+                                                            translationX = -4.dp.toPx()
+                                                            rotationZ = if (expandedItemIds.contains(pkg.id)) 90f else 0f
+                                                        },
                                                         fontSize = 22.sp,
                                                         lineHeight = 24.sp,
                                                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -3762,7 +3765,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     .padding(vertical = 8.dp)
                                             ) {
                                                 Text(
-                                                    pkg.title + childCountSuperscript(pkg.nodes.size),
+                                                    pkg.title,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
@@ -6019,25 +6022,6 @@ fun FlatFilterOption(
     }
 }
 
-fun childCountSuperscript(count: Int): String {
-    if (count <= 0) return ""
-    return count.toString().map { digit ->
-        when (digit) {
-            '0' -> '⁰'
-            '1' -> '¹'
-            '2' -> '²'
-            '3' -> '³'
-            '4' -> '⁴'
-            '5' -> '⁵'
-            '6' -> '⁶'
-            '7' -> '⁷'
-            '8' -> '⁸'
-            '9' -> '⁹'
-            else -> digit
-        }
-    }.joinToString("")
-}
-
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NodeRow(
@@ -6061,7 +6045,6 @@ fun NodeRow(
     var offsetY by remember { mutableStateOf(0f) }
     val rowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
     val isSelected = selectedNodeIds.contains(node.id)
-    val visibleChildCount = node.nodes.size
     val isExpanded = expandedItemIds.contains(node.id)
     val bgColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -6096,7 +6079,7 @@ fun NodeRow(
                     )
                     .padding(start = 8.dp + (depth * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
-                if (visibleChildCount > 0) {
+                if (node.nodes.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .size(24.dp)
@@ -6104,8 +6087,11 @@ fun NodeRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            if (isExpanded) "⌄" else "›",
-                            modifier = Modifier.fillMaxWidth(),
+                            "›",
+                            modifier = Modifier.fillMaxWidth().graphicsLayer {
+                                translationX = -4.dp.toPx()
+                                rotationZ = if (isExpanded) 90f else 0f
+                            },
                             fontSize = 22.sp,
                             lineHeight = 24.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -6118,7 +6104,7 @@ fun NodeRow(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        node.title + childCountSuperscript(visibleChildCount),
+                        node.title,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
