@@ -3708,13 +3708,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
                                                     else MaterialTheme.colorScheme.surface
                                                 )
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                .padding(horizontal = 4.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             if (pkg.nodes.isNotEmpty()) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(24.dp)
+                                                        .width(12.dp)
+                                                        .height(24.dp)
                                                         .clickable {
                                                             expandedItemIds = if (expandedItemIds.contains(pkg.id)) {
                                                                 expandedItemIds - pkg.id
@@ -3727,7 +3728,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     Text(
                                                         "›",
                                                         modifier = Modifier.fillMaxWidth().graphicsLayer {
-                                                            translationX = -4.dp.toPx()
+                                                            translationX = -2.dp.toPx()
                                                             rotationZ = if (expandedItemIds.contains(pkg.id)) 90f else 0f
                                                         },
                                                         fontSize = 22.sp,
@@ -3737,7 +3738,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     )
                                                 }
                                             } else {
-                                                Spacer(Modifier.size(24.dp))
+                                                Spacer(Modifier.width(12.dp).height(24.dp))
                                             }
                                             Column(
                                                 modifier = Modifier
@@ -6082,7 +6083,7 @@ fun NodeRow(
                 if (node.nodes.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .width(16.dp)
+                            .width(12.dp)
                             .height(24.dp)
                             .clickable { onToggleExpand(node.id) },
                         contentAlignment = Alignment.Center
@@ -6090,7 +6091,7 @@ fun NodeRow(
                         Text(
                             "›",
                             modifier = Modifier.fillMaxWidth().graphicsLayer {
-                                translationX = -4.dp.toPx()
+                                translationX = -2.dp.toPx()
                                 rotationZ = if (isExpanded) 90f else 0f
                             },
                             fontSize = 22.sp,
@@ -6100,7 +6101,7 @@ fun NodeRow(
                         )
                     }
                 } else {
-                    Spacer(Modifier.width(16.dp).height(24.dp))
+                    Spacer(Modifier.width(12.dp).height(24.dp))
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
