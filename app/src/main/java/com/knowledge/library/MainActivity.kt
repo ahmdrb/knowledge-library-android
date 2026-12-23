@@ -1445,22 +1445,12 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     }
 
     require(entries.isNotEmpty()) { "No hierarchy items were detected. Paste the numbered items below the root topic." }
-    val levels = entries.map { it.indent }.distinct().sorted()
-    // Infer the outline's usual indentation increment instead of using the
-    // smallest gap. A single irregularly indented line must not change the
-    // depth of every later item and turn siblings into descendants.
-    val indentationGaps = levels.zipWithNext()
-        .map { it.second - it.first }
-        .filter { it > 0 }
-    val step = indentationGaps
-        .groupingBy { it }
-        .eachCount()
-        .entries
-        .maxWithOrNull(
-            compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key }
-        )
-        ?.key ?: 4
-    val base = levels.firstOrNull() ?: 0
+    // The app's AI outline format defines exactly four ordinary spaces
+    // per hierarchy level. In quarter-em units that is 16. Do not infer this
+    // from the pasted text: a single inconsistent line can skew a global
+    // mode/minimum calculation and hide sibling items under the wrong node.
+    val step = 16
+    val base = entries.minOfOrNull { it.indent } ?: 0
     val time = System.currentTimeMillis()
     val item = LibraryPackage(title = rootTitle, lastEditedAt = time)
     val stack = mutableListOf<Pair<Int, Node>>()
