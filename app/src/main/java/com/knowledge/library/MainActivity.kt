@@ -1457,7 +1457,11 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
                 val remainder = indent % candidate
                 minOf(remainder, candidate - remainder) <= 2
             }
-            candidate to aligned
+            // Favor a wider tier when it still explains nearly all observed
+            // levels; this prevents one odd indentation from reducing every
+            // hierarchy level to a fraction of its intended depth.
+            val score = aligned * aligned * candidate
+            candidate to score
         }
         .maxWithOrNull(
             compareBy<Pair<Int, Int>> { it.second }.thenBy { it.first }
