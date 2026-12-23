@@ -3356,12 +3356,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(shape = RectangleShape, 
-                            enabled = isEditMode,
+                            enabled = isEditMode,                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = MaterialTheme.colorScheme.background
+                            ),
+
                             onClick = { if (isEditMode) showAddCollectionDialog = true }
                         ) { Text("New item") }
                         Box {
                             OutlinedButton(shape = RectangleShape, 
-                                onClick = { showHomeActionsMenu = true },
+                                onClick = { showHomeActionsMenu = true },                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.background
+                                ),
+
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -3370,6 +3376,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 expanded = showHomeActionsMenu,
                                 onDismissRequest = { showHomeActionsMenu = false }
                             ) {
+                                containerColor = MaterialTheme.colorScheme.background
+
                                 DropdownMenuItem(text = { Text("Paste text") }, onClick = {
                                     showHomeActionsMenu = false
                                     showPasteDialog = true
@@ -5111,6 +5119,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showTagManagerDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showTagManagerDialog = false },
             title = { Text("Manage tags") },
             text = {
@@ -5175,6 +5184,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showTagRenameDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = {
                 showTagRenameDialog = false
                 showTagManagerDialog = true
@@ -5218,6 +5228,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showTagDeleteDialog) {
         val targetTag = tagDeleteTarget
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = {
                 showTagDeleteDialog = false
                 showTagManagerDialog = true
@@ -5414,6 +5425,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         val parsedPreview = aiImportPreviewResult?.getOrNull()
         val parseError = aiImportPreviewResult?.exceptionOrNull()?.message
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showAiImportDialog = false },
             title = { Text("AI Import") },
             text = {
@@ -5565,6 +5577,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showPasteDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
             text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(shape = RectangleShape, value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
             confirmButton = {
@@ -5594,6 +5607,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showAddNodeDialog && isEditMode) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showAddNodeDialog = false }, title = { Text("New Item") },
             text = {
                 Column {
@@ -5649,6 +5663,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             inspectLinkIntegrity(packages, relationships)
         }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showLinkIntegrityDialog = false },
             title = { Text("Link integrity") },
             text = {
@@ -5742,6 +5757,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showTemplateManagerDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showTemplateManagerDialog = false },
             title = { Text("Manage templates") },
             text = {
@@ -5820,6 +5836,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showTemplateRenameDialog) {
         val template = itemTemplates.firstOrNull { it.id == templateRenameTargetId }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = {
                 showTemplateRenameDialog = false
                 templateRenameTargetId = null
@@ -5858,6 +5875,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showTemplateDeleteDialog) {
         val template = itemTemplates.firstOrNull { it.id == templateDeleteTargetId }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = {
                 showTemplateDeleteDialog = false
                 templateDeleteTargetId = null
@@ -5888,6 +5906,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showTemplatePickerDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showTemplatePickerDialog = false },
             title = { Text("Choose a template") },
             text = {
@@ -5934,6 +5953,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showApplyTemplateDialog) {
         val chosenTemplate = itemTemplates.firstOrNull { it.id == pendingTemplateId }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showApplyTemplateDialog = false; pendingTemplateId = null },
             title = { Text("Create from template") },
             text = {
@@ -5959,6 +5979,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showAddCollectionDialog && isEditMode) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showAddCollectionDialog = false }, title = { Text("New Item") },
             text = {
                 Column {
