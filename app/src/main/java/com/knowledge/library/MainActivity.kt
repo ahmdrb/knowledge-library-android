@@ -1668,6 +1668,32 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedNodeIds by remember { mutableStateOf(setOf<String>()) }
+
+    // Selection follows the hierarchy: selecting a parent selects its entire
+    // subtree, regardless of how many levels deep its descendants are.
+    fun collectNodeSubtreeIds(node: Node, target: MutableSet<String>) {
+        target.add(node.id)
+        node.nodes.forEach { child -> collectNodeSubtreeIds(child, target) }
+    }
+
+    fun nodeSubtreeIds(node: Node): Set<String> =
+        linkedSetOf<String>().also { collectNodeSubtreeIds(node, it) }
+
+    fun packageSubtreeIds(pkg: LibraryPackage): Set<String> =
+        linkedSetOf<String>().also { ids ->
+            ids.add(pkg.id)
+            pkg.nodes.forEach { node -> collectNodeSubtreeIds(node, ids) }
+        }
+
+    fun setNodeSubtreeSelection(node: Node, selected: Boolean) {
+        val subtreeIds = nodeSubtreeIds(node)
+        selectedNodeIds = if (selected) selectedNodeIds + subtreeIds else selectedNodeIds - subtreeIds
+    }
+
+    fun setPackageSubtreeSelection(pkg: LibraryPackage, selected: Boolean) {
+        val subtreeIds = packageSubtreeIds(pkg)
+        selectedNodeIds = if (selected) selectedNodeIds + subtreeIds else selectedNodeIds - subtreeIds
+    }
     
     var showTransferDialog by remember { mutableStateOf(false) }
     var transferTargetPkgId by remember { mutableStateOf<String?>(null) }
@@ -3216,7 +3242,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             modifier = Modifier.weight(1f),
                             drawSeparator = false,
                             onClick = {
-                                val ids = nodesToDisplay.map { it.id }.toSet()
+                                val ids = linkedSetOf<String>()
+                                nodesToDisplay.forEach { node -> collectNodeSubtreeIds(node, ids) }
                                 if (ids.isEmpty()) {
                                     Toast.makeText(context, "There are no child items to select.", Toast.LENGTH_SHORT).show()
                                 } else {
@@ -3832,11 +3859,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     .combinedClickable(
                                                         onClick = {
                                                             if (selectionMode) {
-                                                                selectedNodeIds = if (selectedNodeIds.contains(pkg.id)) {
-                                                                    selectedNodeIds - pkg.id
-                                                                } else {
-                                                                    selectedNodeIds + pkg.id
-                                                                }
+                                                                setPackageSubtreeSelection(pkg, !selectedNodeIds.contains(pkg.id))
                                                             } else {
                                                                 selectedPkgId = pkg.id
                                                                 currentPathIds = emptyList()
@@ -3846,7 +3869,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                             selectionMode = true
                                                             selectedPkgId = null
                                                             currentPathIds = emptyList()
-                                                            selectedNodeIds = setOf(pkg.id)
+                                                            selectedNodeIds = packageSubtreeIds(pkg)
                                                         }
                                                     )
                                                     .padding(vertical = 8.dp)
@@ -3901,14 +3924,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                             expandedItemIds + itemId
                                                         }
                                                     },
-                                                    onSelect = { id, selected ->
-                                                        selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id
+                                                    onSelect = { node, selected ->
+                                                        setNodeSubtreeSelection(node, selected)
                                                     },
                                                     onLongPress = { selectedNode ->
                                                         selectionMode = true
                                                         selectedPkgId = null
                                                         currentPathIds = emptyList()
-                                                        selectedNodeIds = selectedNodeIds + selectedNode.id
+                                                        setNodeSubtreeSelection(selectedNode, true)
                                                     },
                                                     onOpenNodePath = { path ->
                                                         selectedPkgId = pkg.id
@@ -4710,12 +4733,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     expandedItemIds + itemId
                                 }
                             },
-                            onSelect = { id, selected ->
-                                selectedNodeIds = if (selected) selectedNodeIds + id else selectedNodeIds - id
+                            onSelect = { node, selected ->
+                                setNodeSubtreeSelection(node, selected)
                             },
                             onLongPress = { selectedNode ->
                                 selectionMode = true
-                                selectedNodeIds = selectedNodeIds + selectedNode.id
+                                setNodeSubtreeSelection(selectedNode, true)
                             },
                             onOpenNodePath = { path -> currentPathIds = path },
                             onMoveItems = { siblingList, from, to ->
@@ -6136,7 +6159,7 @@ fun NodeRow(
     expandedItemIds: Set<String>,
     pathToNode: List<String>,
     onToggleExpand: (String) -> Unit,
-    onSelect: (String, Boolean) -> Unit,
+    onSelect: (Node, Boolean) -> Unit,
     onLongPress: (Node) -> Unit,
     onOpenNodePath: (List<String>) -> Unit,
     onMoveItems: (MutableList<Node>, Int, Int) -> Unit,
@@ -6170,7 +6193,7 @@ fun NodeRow(
                     .combinedClickable(
                         onClick = {
                             if (selectionMode) {
-                                onSelect(node.id, !selectedNodeIds.contains(node.id))
+                                onSelect(node, !selectedNodeIds.contains(node.id))
                             } else {
                                 onOpenNodePath(pathToNode)
                             }
