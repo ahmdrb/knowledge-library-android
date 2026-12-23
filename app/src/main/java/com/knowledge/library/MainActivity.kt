@@ -1445,12 +1445,25 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     }
 
     require(entries.isNotEmpty()) { "No hierarchy items were detected. Paste the numbered items below the root topic." }
-    // The app's AI outline format defines exactly four ordinary spaces
-    // per hierarchy level. In quarter-em units that is 16. Do not infer this
-    // from the pasted text: a single inconsistent line can skew a global
-    // mode/minimum calculation and hide sibling items under the wrong node.
-    val step = 16
-    val base = entries.minOfOrNull { it.indent } ?: 0
+    // The prompt asks for four spaces per level, but ChatGPT and mobile
+    // clipboard paths may serialize each level with a different visual width.
+    // Choose the largest standard-space increment that consistently explains
+    // the observed indentation tiers. This supports 2-space, 3-space, and
+    // 4-space (tab-expanded) outlines without flattening deeper descendants.
+    val levels = entries.map { it.indent }.distinct().sorted()
+    val step = (4..32 step 4)
+        .map { candidate ->
+            val aligned = levels.count { indent ->
+                val remainder = indent % candidate
+                minOf(remainder, candidate - remainder) <= 2
+            }
+            candidate to aligned
+        }
+        .maxWithOrNull(
+            compareBy<Pair<Int, Int>> { it.second }.thenBy { it.first }
+        )
+        ?.first ?: 16
+    val base = levels.firstOrNull() ?: 0
     val time = System.currentTimeMillis()
     val item = LibraryPackage(title = rootTitle, lastEditedAt = time)
     val stack = mutableListOf<Pair<Int, Node>>()
