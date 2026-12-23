@@ -3172,7 +3172,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             )
                             DropdownMenu(
                                 expanded = showWorkspaceMenu,
-                                onDismissRequest = { showWorkspaceMenu = false }
+                                onDismissRequest = { showWorkspaceMenu = false },
+                                containerColor = MaterialTheme.colorScheme.background
                             ) {
                                 workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
                                     Box(
@@ -3512,7 +3513,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             )
                             DropdownMenu(
                                 expanded = showWorkspaceMenu,
-                                onDismissRequest = { showWorkspaceMenu = false }
+                                onDismissRequest = { showWorkspaceMenu = false },
+                                containerColor = MaterialTheme.colorScheme.background
                             ) {
                                 workspaces.sortedBy { it.name.lowercase() }.forEach { workspace ->
                                     Box(
