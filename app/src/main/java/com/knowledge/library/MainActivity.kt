@@ -3355,29 +3355,30 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(shape = RectangleShape, 
-                            enabled = isEditMode,                            colors = ButtonDefaults.outlinedButtonColors(
+                        OutlinedButton(
+                            shape = RectangleShape,
+                            enabled = isEditMode,
+                            colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = MaterialTheme.colorScheme.background
                             ),
-
                             onClick = { if (isEditMode) showAddCollectionDialog = true }
                         ) { Text("New item") }
                         Box {
-                            OutlinedButton(shape = RectangleShape, 
-                                onClick = { showHomeActionsMenu = true },                                colors = ButtonDefaults.outlinedButtonColors(
+                            OutlinedButton(
+                                shape = RectangleShape,
+                                onClick = { showHomeActionsMenu = true },
+                                colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = MaterialTheme.colorScheme.background
                                 ),
-
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
                             }
                             DropdownMenu(
                                 expanded = showHomeActionsMenu,
-                                onDismissRequest = { showHomeActionsMenu = false }
-                            ) {
+                                onDismissRequest = { showHomeActionsMenu = false },
                                 containerColor = MaterialTheme.colorScheme.background
-
+                            ) {
                                 DropdownMenuItem(text = { Text("Paste text") }, onClick = {
                                     showHomeActionsMenu = false
                                     showPasteDialog = true
