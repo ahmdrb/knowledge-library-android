@@ -1336,12 +1336,15 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     // space characters. ChatGPT clipboard text can mix ordinary spaces with
     // en/em spaces, thin spaces, ideographic spaces, and non-breaking spaces.
     // They may look aligned while having very different character counts.
+    // Widths are measured in quarter-em units; ordinary and non-breaking
+    // spaces are one quarter-em. Values are rounded to the nearest unit.
     fun indentationWidth(character: Char): Int = when (character) {
-        '\u2000', '\u2002' -> 8                 // en quad / en space
-        '\u2001', '\u2003', '\u3000',
-        '\u2800', '\u3164' -> 16                // em / ideographic-width spaces
+        '\u1680', '\u2001', '\u2003', '\u3000',
+        '\u2800', '\u3164' -> 16                // em-width spaces
+        '\u2000', '\u2002', '\u2007' -> 8      // half-em spaces
         '\u2004' -> 5                           // three-per-em space
-        '\u2006' -> 3                           // six-per-em space
+        '\u2005', '\u205F' -> 4                // four-per-em / medium math space
+        '\u2006', '\u2008', '\u202F' -> 3     // six-per-em / punctuation / narrow no-break
         '\u2009' -> 2                           // thin space
         '\u200A' -> 1                           // hair space
         '\u200B', '\u2060', '\uFEFF' -> 0      // zero-width formatting marks
@@ -1464,7 +1467,11 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     var adjusted = 0
 
     entries.forEach { entry ->
-        val byIndent = ((entry.indent - base).coerceAtLeast(0) / step).coerceAtLeast(0)
+        // Snap to the nearest indentation tier, not the lower tier.
+        // Clipboard text can vary by a few space-width units across lines;
+        // flooring would incorrectly turn a sibling into a child (or parent).
+        val relativeIndent = (entry.indent - base).coerceAtLeast(0)
+        val byIndent = ((relativeIndent + step / 2) / step).coerceAtLeast(0)
         var depth = maxOf(byIndent, entry.pathDepth, entry.headingDepth)
         val maximum = (stack.lastOrNull()?.first ?: -1) + 1
         if (depth > maximum) {
