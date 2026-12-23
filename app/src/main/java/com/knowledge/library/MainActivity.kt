@@ -1325,7 +1325,42 @@ data class KnowledgeOutlineImportPreview(
 
 fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     require(rawText.isNotBlank()) { "Paste the AI-generated outline first." }
-    val lines = rawText.removePrefix("\uFEFF").replace("\r\n", "\n").replace("\r", "\n").lines()
+    data class NormalizedOutlineLine(val indent: Int, val body: String)
+
+    fun isOutlineWhitespace(character: Char): Boolean =
+        Character.isWhitespace(character) || Character.isSpaceChar(character) || character == '\uFEFF'
+
+    // Rich-text clipboard content can use non-breaking, en, em, and other
+    // Unicode spaces for nested-list indentation. Normalize them before
+    // measuring depth or matching numbered and bullet markers.
+    fun normalizeOutlineLine(raw: String): NormalizedOutlineLine {
+        var index = 0
+        var indent = 0
+        while (index < raw.length) {
+            val character = raw[index]
+            if (character == '\t') {
+                indent += 4 - (indent % 4)
+            } else if (isOutlineWhitespace(character)) {
+                indent++
+            } else {
+                break
+            }
+            index++
+        }
+        val body = raw.substring(index)
+            .map { character ->
+                if (isOutlineWhitespace(character) || character == '\t') ' ' else character
+            }
+            .joinToString("")
+            .trimEnd()
+        return NormalizedOutlineLine(indent, body)
+    }
+
+    val lines = rawText.removePrefix("\uFEFF")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .lines()
+        .map(::normalizeOutlineLine)
 
     fun clean(raw: String): String {
         var value = raw.trim().replace(Regex("^#{1,6}\\s+"), "").replace(Regex("^>+\\s*"), "")
@@ -1343,11 +1378,12 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
             value == "continue"
     }
 
-    val rootLine = lines.firstOrNull {
-        it.trim().isNotEmpty() && !it.trim().startsWith("\u0060\u0060\u0060") &&
-            !it.trim().startsWith("---") && !isNotice(it)
+    val rootLine = lines.firstOrNull { line ->
+        val value = line.body.trim()
+        value.isNotEmpty() && !value.startsWith("\u0060\u0060\u0060") &&
+            !value.startsWith("---") && !isNotice(value)
     } ?: throw IllegalArgumentException("The root topic was not found. Start with the topic name.")
-    val rootTitle = clean(rootLine)
+    val rootTitle = clean(rootLine.body)
     require(rootTitle.isNotBlank()) { "The root topic is empty." }
     val rootIndex = lines.indexOf(rootLine)
 
@@ -1359,13 +1395,13 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     var ignored = 0
 
     for (index in rootIndex + 1 until lines.size) {
-        val line = lines[index].replace("\t", "    ").trimEnd()
-        val trimmed = line.trim()
+        val normalizedLine = lines[index]
+        val trimmed = normalizedLine.body.trim()
         if (trimmed.isBlank() || trimmed.startsWith("\u0060\u0060\u0060") ||
             trimmed.startsWith("---") || isNotice(trimmed)
         ) continue
-        val indent = line.takeWhile { it == ' ' }.length
-        var body = line.drop(indent).trim()
+        val indent = normalizedLine.indent
+        var body = trimmed
         while (body.startsWith(">")) body = body.removePrefix(">").trimStart()
         val bullet = bulletPattern.find(body)
         if (bullet != null) body = bullet.groupValues[1].trimStart()
