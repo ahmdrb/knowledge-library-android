@@ -1328,22 +1328,36 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     data class NormalizedOutlineLine(val indent: Int, val body: String)
 
     fun isOutlineWhitespace(character: Char): Boolean =
-        Character.isWhitespace(character) || Character.isSpaceChar(character) || character == '\uFEFF'
+        Character.isWhitespace(character) ||
+            Character.isSpaceChar(character) ||
+            character == '\u2800' || character == '\u3164'
 
-    // Rich-text clipboard content can use non-breaking, en, em, and other
-    // Unicode spaces for nested-list indentation. Normalize them before
-    // measuring depth or matching numbered and bullet markers.
+    // Measure indentation in quarter-em units rather than counting Unicode
+    // space characters. ChatGPT clipboard text can mix ordinary spaces with
+    // en/em spaces, thin spaces, ideographic spaces, and non-breaking spaces.
+    // They may look aligned while having very different character counts.
+    fun indentationWidth(character: Char): Int = when (character) {
+        '\u2000', '\u2002' -> 8                 // en quad / en space
+        '\u2001', '\u2003', '\u3000',
+        '\u2800', '\u3164' -> 16                // em / ideographic-width spaces
+        '\u2004' -> 5                           // three-per-em space
+        '\u2006' -> 3                           // six-per-em space
+        '\u2009' -> 2                           // thin space
+        '\u200A' -> 1                           // hair space
+        '\u200B', '\u2060', '\uFEFF' -> 0      // zero-width formatting marks
+        else -> 4                                // ordinary / non-breaking space
+    }
+
     fun normalizeOutlineLine(raw: String): NormalizedOutlineLine {
         var index = 0
         var indent = 0
         while (index < raw.length) {
             val character = raw[index]
-            if (character == '\t') {
-                indent += 4 - (indent % 4)
-            } else if (isOutlineWhitespace(character)) {
-                indent++
-            } else {
-                break
+            when {
+                character == '\t' -> indent += 16 - (indent % 16)
+                isOutlineWhitespace(character) -> indent += indentationWidth(character)
+                character == '\u200B' || character == '\u2060' || character == '\uFEFF' -> Unit
+                else -> break
             }
             index++
         }
