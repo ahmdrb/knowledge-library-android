@@ -1205,17 +1205,13 @@ data class ItemRelationship(
 
 data class LinkIntegrityReport(
     val brokenContentLinkIds: Set<String> = emptySet(),
-    val brokenRelationshipIds: Set<String> = emptySet(),
     val affectedItemTitles: List<String> = emptyList()
 ) {
     val hasIssues: Boolean
-        get() = brokenContentLinkIds.isNotEmpty() || brokenRelationshipIds.isNotEmpty()
+        get() = brokenContentLinkIds.isNotEmpty()
 }
 
-fun inspectLinkIntegrity(
-    packages: List<LibraryPackage>,
-    relationships: List<ItemRelationship>
-): LinkIntegrityReport {
+fun inspectLinkIntegrity(packages: List<LibraryPackage>): LinkIntegrityReport {
     val knownItemIds = linkedSetOf<String>()
     fun collectNodeIds(node: Node) {
         knownItemIds.add(node.id)
@@ -1249,13 +1245,8 @@ fun inspectLinkIntegrity(
         inspectNodes(pkg.nodes)
     }
 
-    val brokenRelationshipIds = relationships.filter {
-        it.sourceItemId !in knownItemIds || it.targetItemId !in knownItemIds
-    }.map { it.id }.toSet()
-
     return LinkIntegrityReport(
         brokenContentLinkIds = brokenLinkIds,
-        brokenRelationshipIds = brokenRelationshipIds,
         affectedItemTitles = affectedTitles.take(8)
     )
 }
@@ -4574,9 +4565,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     WorkspaceOverviewStatRow("Top-level collections", overview.topLevelCollections.toString())
                     WorkspaceOverviewStatRow("Nested items", overview.nestedItems.toString())
                     WorkspaceOverviewStatRow("Starred items", overview.starredItems.toString())
-                    WorkspaceOverviewStatRow("Unique tags", overview.uniqueTags.toString())
-                    WorkspaceOverviewStatRow("Relationships", overview.relationships.toString())
-                    WorkspaceOverviewStatRow("Saved templates", overview.templates.toString())
 
                     Text(
                         "Counts are limited to this workspace.",
@@ -5086,8 +5074,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     if (showLinkIntegrityDialog) {
-        val report = remember(packages, relationships) {
-            inspectLinkIntegrity(packages, relationships)
+        val report = remember(packages) {
+            inspectLinkIntegrity(packages)
         }
         AlertDialog(
             containerColor = MaterialTheme.colorScheme.background,
@@ -5103,7 +5091,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 ) {
                     if (!report.hasIssues) {
                         Text(
-                            "Everything looks good. No broken internal links or relationships were found.",
+                            "Everything looks good. No broken internal links were found.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
@@ -5111,10 +5099,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             "${report.brokenContentLinkIds.size} broken internal " +
                                 if (report.brokenContentLinkIds.size == 1) "link" else "links",
                             fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "${report.brokenRelationshipIds.size} relationship " +
-                                if (report.brokenRelationshipIds.size == 1) "references a missing item." else "references point to missing items."
                         )
                         if (report.affectedItemTitles.isNotEmpty()) {
                             Text(
@@ -5127,7 +5111,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                         Text(
-                            "Repair removes only invalid links and relationships. Your items, notes, and attachments are not deleted.",
+                            "Repair removes only invalid internal links. Your items, notes, and attachments are not deleted.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -5138,7 +5122,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 if (report.hasIssues) {
                     OutlinedButton(shape = RectangleShape, onClick = {
                         val brokenLinkIds = report.brokenContentLinkIds
-                        val brokenRelationshipIds = report.brokenRelationshipIds
                         var removedLinks = 0
                         fun repairNodes(nodes: List<Node>) {
                             nodes.forEach { node ->
@@ -5160,13 +5143,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             pkg.contentLinks = kept.toMutableList()
                             repairNodes(pkg.nodes)
                         }
-                        relationships = relationships.filterNot { it.id in brokenRelationshipIds }
                         saveData(markAsEdited = false)
-                        saveRelationships()
                         showLinkIntegrityDialog = false
                         Toast.makeText(
                             context,
-                            "Removed $removedLinks broken links and ${brokenRelationshipIds.size} broken relationships",
+                            "Removed $removedLinks broken internal links",
                             Toast.LENGTH_LONG
                         ).show()
                     }) { Text("Repair links") }
