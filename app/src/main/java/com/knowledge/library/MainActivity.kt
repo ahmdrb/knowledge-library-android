@@ -3581,29 +3581,16 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 )
                             }
                         )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 46.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                            .padding(start = 16.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Appearance",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            shape = RectangleShape,
+                        FlatFilterOption(
+                            selected = false,
                             onClick = { onToggleDarkMode(!isDarkMode) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            Text(if (isDarkMode) "Dark mode" else "Light mode")
-                            Text("  ↔", color = MaterialTheme.colorScheme.primary)
-                        }
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (isDarkMode) "Dark mode" else "Light mode")
+                                    Text("  ↔", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        )
                     }
                 }
                 
@@ -3749,7 +3736,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                         DropdownMenu(
                             expanded = showHomeSortMenu,
-                            onDismissRequest = { showHomeSortMenu = false }
+                            onDismissRequest = { showHomeSortMenu = false },
+                            containerColor = MaterialTheme.colorScheme.background
                         ) {
                             listOf(
                                 "custom" to "Custom order",
