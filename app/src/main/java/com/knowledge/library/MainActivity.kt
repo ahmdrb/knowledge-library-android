@@ -2158,7 +2158,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
         } catch (e: Throwable) {
             e.printStackTrace()
-            val initial = Workspace(name = "My Universe")
+            val initial = Workspace(name = "Your Workspace")
             workspaces = listOf(initial)
             activeWorkspaceId = initial.id
             persistWorkspaces()
@@ -3174,7 +3174,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                         Box(modifier = Modifier.weight(1.5f).fillMaxHeight()) {
                             FlatToolbarAction(
-                                label = (activeWorkspace?.name ?: "My Universe") + " ▾",
+                                label = (activeWorkspace?.name ?: "Your Workspace") + " ▾",
                                 modifier = Modifier.fillMaxSize(),
                                 drawSeparator = true,
                                 onClick = { showWorkspaceMenu = true }
@@ -3482,7 +3482,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 label = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            activeWorkspace?.name ?: "My Universe",
+                                            activeWorkspace?.name ?: "Your Workspace",
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
