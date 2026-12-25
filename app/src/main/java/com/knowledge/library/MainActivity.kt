@@ -3287,7 +3287,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         .height(48.dp)
                                         .width(24.dp)
                                         .clickable { showWorkspaceMenu = true },
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.CenterStart
                                 ) {
                                     Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
