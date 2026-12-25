@@ -3506,6 +3506,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         singleLine = true
                         )
                     }
+                }
 
                 if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
