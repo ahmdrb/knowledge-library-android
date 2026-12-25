@@ -3524,7 +3524,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 if (enteringStarred) {
                                     searchQuery = ""
                                     searchFilterPkgId = null
-                                    searchScope = "all"
                                 }
                                 showStarredOnly = enteringStarred
                             },
