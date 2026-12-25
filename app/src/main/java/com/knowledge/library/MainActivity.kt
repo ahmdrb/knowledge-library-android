@@ -46,6 +46,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -1643,6 +1644,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
     var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showPermanentDeleteDialog by remember { mutableStateOf(false) }
@@ -3394,7 +3396,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             if (selectedPkgId == null || selectedPkg == null) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -3597,21 +3599,39 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     OutlinedTextField(
                         shape = RectangleShape,
                         value = searchQuery,
-                    onValueChange = {
-                        searchQuery = it
-                        if (it.isNotBlank()) selectedTagFilter = null
-                    },
-                    placeholder = { Text("Search...", color = MaterialTheme.colorScheme.primary) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Text("✕", fontWeight = FontWeight.Bold)
+                        onValueChange = {
+                            searchQuery = it
+                            if (it.isNotBlank()) selectedTagFilter = null
+                        },
+                        placeholder = {
+                            Text(
+                                "Search...",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Text("✕", fontWeight = FontWeight.Bold)
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    singleLine = true
-                )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.primary,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                            focusedTrailingIconColor = MaterialTheme.colorScheme.primary,
+                            unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .onFocusChanged { isSearchFocused = it.isFocused },
+                        singleLine = true
+                    )
                 }
 
                 if (searchQuery.isNotBlank()) {
@@ -5348,16 +5368,6 @@ fun FlatFilterOption(
                     end = Offset(separatorX, size.height),
                     strokeWidth = separatorWidth
                 )
-                if (selected) {
-                    val accentWidth = 2.dp.toPx()
-                    val accentY = size.height - accentWidth / 2f
-                    drawLine(
-                        color = selectedColor,
-                        start = Offset(0f, accentY),
-                        end = Offset(size.width, accentY),
-                        strokeWidth = accentWidth
-                    )
-                }
             }
             .clickable(onClick = onClick)
             .heightIn(min = 48.dp)
