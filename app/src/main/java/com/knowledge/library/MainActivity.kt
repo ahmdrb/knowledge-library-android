@@ -3254,7 +3254,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         Box(
                             modifier = Modifier
                                 .height(48.dp)
-                                .widthIn(min = 140.dp, max = 220.dp)
+                                .wrapContentWidth()
                                 .background(
                                     if (!showStarredOnly && selectedTagFilter == null && searchFilterPkgId == null) {
                                         MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
@@ -3266,10 +3266,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 .clickable { showWorkspaceMenu = true }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
