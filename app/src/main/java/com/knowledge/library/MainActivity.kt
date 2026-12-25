@@ -4781,8 +4781,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showTransferDialog = false }, title = { Text(if (currentTargetPkg == null) "Move to Item" else "Move to: ${currentTargetPkg.title}") },
             text = {
-                Column {
-                    OutlinedTextField(shape = RectangleShape, value = transferSearchQuery, onValueChange = { transferSearchQuery = it }, label = { Text(if (currentTargetPkg == null) "Search items..." else "Search items...") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    OutlinedTextField(
+                        shape = RectangleShape,
+                        value = transferSearchQuery,
+                        onValueChange = { transferSearchQuery = it },
+                        label = { Text("Search items...") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
                     Spacer(Modifier.height(8.dp))
                     if (currentTargetPkg != null) {
                         if (!canMoveHere) {
@@ -4797,6 +4808,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             OutlinedButton(
                                 shape = RectangleShape,
                                 enabled = canMoveHere,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.background
+                                ),
                                 onClick = {
                                     val beforeMovePackages = deepCopyPackages(packages)
                                     val beforeMoveRelationships = relationships.toList()
@@ -4860,16 +4874,42 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         }
                         Divider()
                     }
-                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .heightIn(max = 300.dp)
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
                         if (currentTargetPkg == null) {
                             val filteredPkgs = packages.filter {
                                 !movingRootPackageIds.contains(it.id) &&
                                     it.title.contains(transferSearchQuery, ignoreCase = true)
                             }
-                            items(filteredPkgs) { pkg -> OutlinedButton(shape = RectangleShape, onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                            items(filteredPkgs) { pkg ->
+                                OutlinedButton(
+                                    shape = RectangleShape,
+                                    onClick = { transferTargetPkgId = pkg.id; transferNodePathIds = emptyList() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.background
+                                    )
+                                ) {
+                                    Text(pkg.title, modifier = Modifier.fillMaxWidth().padding(8.dp))
+                                }
+                            }
                         } else {
                             val filteredNodes = currentTargetNodes.filter { it.title.contains(transferSearchQuery, ignoreCase = true) }
-                            items(filteredNodes) { node -> OutlinedButton(shape = RectangleShape, onClick = { transferNodePathIds = transferNodePathIds + node.id }, modifier = Modifier.fillMaxWidth()) { Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp)) } }
+                            items(filteredNodes) { node ->
+                                OutlinedButton(
+                                    shape = RectangleShape,
+                                    onClick = { transferNodePathIds = transferNodePathIds + node.id },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.background
+                                    )
+                                ) {
+                                    Text(node.title, modifier = Modifier.fillMaxWidth().padding(8.dp))
+                                }
+                            }
                         }
                     }
                 }
