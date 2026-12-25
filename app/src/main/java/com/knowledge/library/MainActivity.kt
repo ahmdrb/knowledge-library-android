@@ -3253,6 +3253,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     ) {
                         Box(
                             modifier = Modifier
+                                .height(48.dp)
+                                .widthIn(min = 140.dp, max = 220.dp)
                                 .background(
                                     if (!showStarredOnly && selectedTagFilter == null && searchFilterPkgId == null) {
                                         MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
@@ -3261,36 +3263,23 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     }
                                 )
                                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                                .clickable { showWorkspaceMenu = true }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .widthIn(max = 180.dp)
-                                        .clickable {
-                                            searchFilterPkgId = null
-                                            showStarredOnly = false
-                                            selectedTagFilter = null
-                                        }
-                                        .padding(start = 12.dp, end = 2.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        activeWorkspace?.name ?: "Your Workspace",
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .width(24.dp)
-                                        .clickable { showWorkspaceMenu = true },
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    activeWorkspace?.name ?: "Your Workspace",
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             DropdownMenu(
                                 expanded = showWorkspaceMenu,
