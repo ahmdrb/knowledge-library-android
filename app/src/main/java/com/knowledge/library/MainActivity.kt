@@ -3482,16 +3482,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         }
                         FlatFilterOption(
-                            selected = searchScope == "concepts" && !showStarredOnly && selectedTagFilter == null,
-                            onClick = {
-                                searchScope = "concepts"
-                                searchFilterPkgId = null
-                                showStarredOnly = false
-                                selectedTagFilter = null
-                            },
-                            label = { Text("Items") }
-                        )
-                        FlatFilterOption(
                             selected = showStarredOnly,
                             onClick = {
                                 val enteringStarred = !showStarredOnly
@@ -3612,11 +3602,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         if (it.isNotBlank()) selectedTagFilter = null
                     },
                     placeholder = { Text("Search...") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                        disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                    ),
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
