@@ -3435,24 +3435,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                OutlinedTextField(
-                    shape = RectangleShape,
-                    value = searchQuery,
-                    onValueChange = {
-                        searchQuery = it
-                        if (it.isNotBlank()) selectedTagFilter = null
-                    },
-                    label = { Text("Search deeply...") },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Text("✕", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -3593,7 +3575,26 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         )
                     }
                 }
-                
+
+                OutlinedTextField(
+                    shape = RectangleShape,
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        if (it.isNotBlank()) selectedTagFilter = null
+                    },
+                    label = { Text("Search deeply...") },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Text("✕", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
                 if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
                     else {
