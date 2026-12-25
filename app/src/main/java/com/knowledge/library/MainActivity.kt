@@ -15,6 +15,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import android.widget.Toast
@@ -1479,6 +1480,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchBoxVisible by remember { mutableStateOf(true) }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showPermanentDeleteDialog by remember { mutableStateOf(false) }
     var pendingPermanentDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -3263,7 +3265,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     }
                                 )
                                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-                                .clickable { showWorkspaceMenu = true }
+                                .clickable { showWorkspaceMenu = true },
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -3416,8 +3419,58 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Text(if (isDarkMode) "Dark mode" else "Light mode")
                             }
                         )
+                        FlatFilterOption(
+                            selected = false,
+                            onClick = {
+                                isSearchBoxVisible = !isSearchBoxVisible
+                                if (!isSearchBoxVisible) {
+                                    searchQuery = ""
+                                    focusManager.clearFocus()
+                                }
+                            },
+                            label = {
+                                val iconColor = MaterialTheme.colorScheme.onSurface
+                                Box(
+                                    modifier = Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.size(24.dp)) {
+                                        val strokeWidth = 1.8.dp.toPx()
+                                        val lensCenter = Offset(size.width * 0.39f, size.height * 0.39f)
+                                        val lensRadius = size.width * 0.25f
+                                        drawCircle(
+                                            color = iconColor,
+                                            radius = lensRadius,
+                                            center = lensCenter,
+                                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth)
+                                        )
+                                        drawLine(
+                                            color = iconColor,
+                                            start = Offset(
+                                                lensCenter.x + lensRadius * 0.68f,
+                                                lensCenter.y + lensRadius * 0.68f
+                                            ),
+                                            end = Offset(size.width * 0.88f, size.height * 0.88f),
+                                            strokeWidth = strokeWidth,
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        )
+                                    }
+                                    if (!isSearchBoxVisible) {
+                                        Text(
+                                            "×",
+                                            modifier = Modifier.offset(x = (-2.dp), y = (-2.dp)),
+                                            fontSize = 9.sp,
+                                            lineHeight = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = iconColor
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
-                    OutlinedTextField(
+                    if (isSearchBoxVisible) {
+                        OutlinedTextField(
                         shape = RectangleShape,
                         value = searchQuery,
                         onValueChange = {
@@ -3448,8 +3501,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .fillMaxWidth()
                             .height(48.dp),
                         singleLine = true
-                    )
-                }
+                        )
+                    }
 
                 if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
