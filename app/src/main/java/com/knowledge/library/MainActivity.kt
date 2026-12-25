@@ -1711,7 +1711,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         if (aiImportResponse.isBlank()) null else runCatching { parseKnowledgeOutline(aiImportResponse) }
     }
 
-    val starredResults = remember(packages, searchFilterPkgId) {
+    val starredResults = remember(packages, searchFilterPkgId, refreshCounter) {
         val results = mutableListOf<SearchResult>()
         packages.forEach { pkg ->
             if (pkg.isMarked && (searchFilterPkgId == null || pkg.id == searchFilterPkgId)) {
@@ -2133,7 +2133,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
             if (loaded.isEmpty()) {
                 // Preserve the previous single-library installation during migration.
-                val initial = Workspace(name = "My Universe")
+                val initial = Workspace(name = "Your Workspace")
                 workspaces = listOf(initial)
                 activeWorkspaceId = initial.id
                 val legacyData = prefs.getString("data", "[]") ?: "[]"
@@ -2141,6 +2141,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 persistWorkspaces()
                 loadData(initial.id)
             } else {
+                // Rename the built-in default workspace for existing installations.
+                // Keep its ID so all previously saved workspace data remains intact.
+                val oldDefaultIndex = loaded.indexOfFirst {
+                    it.name.equals("My Universe", ignoreCase = true)
+                }
+                if (oldDefaultIndex >= 0) {
+                    loaded[oldDefaultIndex] = loaded[oldDefaultIndex].copy(name = "Your Workspace")
+                }
                 workspaces = loaded
                 val savedId = prefs.getString("active_workspace_id", null)
                 val selected = loaded.firstOrNull { it.id == savedId } ?: loaded.first()
@@ -3011,7 +3019,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 val manifest = JSONObject()
                     .put("format", "knowledge-library-backup")
                     .put("version", 1)
-                    .put("workspaceName", activeWorkspace?.name ?: "My Universe")
+                    .put("workspaceName", activeWorkspace?.name ?: "Your Workspace")
                     .put("packages", packageArray)
                     .put("relationships", relationshipArray)
                     .put("templates", JSONArray().apply { itemTemplates.forEach { put(it.toJson()) } })
@@ -3547,9 +3555,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         FlatFilterOption(
                             selected = showStarredOnly,
                             onClick = {
+                                val enteringStarred = !showStarredOnly
                                 selectedTagFilter = null
-                                showStarredOnly = !showStarredOnly
-                                if (showStarredOnly) searchScope = "all"
+                                if (enteringStarred) {
+                                    searchQuery = ""
+                                    searchFilterPkgId = null
+                                    searchScope = "all"
+                                }
+                                showStarredOnly = enteringStarred
                             },
                             label = { Text("★ Starred") }
                         )
@@ -3707,7 +3720,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         }
-                                        Text("★", color = MaterialTheme.colorScheme.tertiary, fontSize = 18.sp)
+                                        Text("★", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp)
                                     }
                                 }
                             }
@@ -3865,12 +3878,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 ) {
                                                     Text(
                                                         if (pkg.isMarked) "★" else "☆",
-                                                        color = if (pkg.isMarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+                                                        color = if (pkg.isMarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                                         fontSize = 20.sp
                                                     )
                                                 }
                                             } else if (pkg.isMarked) {
-                                                Text("★", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(horizontal = 12.dp))
+                                                Text("★", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
                                             }
                                         }
 
@@ -4197,17 +4210,30 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     shape = RoundedCornerShape(0.dp)
                                 )
                             } else {
-                                Text(
-                                    pageTitle,
-                                    style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            itemDetailsExpandedInView = !itemDetailsExpandedInView
-                                        }
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        pageTitle,
+                                        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                itemDetailsExpandedInView = !itemDetailsExpandedInView
+                                            }
+                                    )
+                                    if (pageNode?.isMarked == true || (pageNode == null && selectedPkg!!.isMarked)) {
+                                        Text(
+                                            "★",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 20.sp,
+                                            modifier = Modifier.padding(start = 12.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             if (isEditMode) {
@@ -4553,6 +4579,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showWorkspaceOverview) {
         val overview = calculateWorkspaceStats(packages, relationships, itemTemplates)
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showWorkspaceOverview = false },
             title = { Text(activeWorkspace?.name?.let { "$it overview" } ?: "Workspace overview") },
             text = {
@@ -4583,6 +4610,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showCreateWorkspaceDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showCreateWorkspaceDialog = false },
             title = { Text("New workspace") },
             text = {
@@ -4596,6 +4624,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showWorkspaceActions) {
         val targetWorkspace = workspaces.firstOrNull { it.id == workspaceActionTargetId }
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showWorkspaceActions = false; workspaceActionTargetId = null },
             title = { Text(targetWorkspace?.name ?: "Workspace") },
             text = { Text("What would you like to do with this workspace?") },
@@ -4625,6 +4654,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     if (showRenameWorkspaceDialog) {
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showRenameWorkspaceDialog = false },
             title = { Text("Rename workspace") },
             text = {
@@ -4638,6 +4668,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showDeleteWorkspaceDialog) {
         val workspaceToDelete = activeWorkspace
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = { showDeleteWorkspaceDialog = false },
             title = { Text("Delete workspace permanently?") },
             text = {
@@ -5446,6 +5477,7 @@ fun NodeRow(
                 if (isEditMode) {
                     Text(
                         if (node.isMarked) "★" else "☆",
+                        color = if (node.isMarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                         fontSize = 18.sp,
                         modifier = Modifier.clickable { onMark(node) }.padding(horizontal = 8.dp)
                     )
@@ -5468,6 +5500,13 @@ fun NodeRow(
                                 }
                             )
                         }
+                    )
+                } else if (node.isMarked) {
+                    Text(
+                        "★",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 18.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
             }
