@@ -3803,6 +3803,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(sortedPackages, key = { it.id }) { pkg ->
+                                var packageOffsetY by remember(pkg.id) { mutableStateOf(0f) }
+                                val packageRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+                                val displayedPackageIds = sortedPackages.map { it.id }
                                 FlatSection(modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(
@@ -3812,6 +3815,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
                                                     else MaterialTheme.colorScheme.surface
                                                 )
+                                                .graphicsLayer {
+                                                    translationY = packageOffsetY
+                                                    shadowElevation = 0f
+                                                }
+                                                .zIndex(if (packageOffsetY != 0f) 1f else 0f)
                                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -3876,20 +3884,61 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 }
                                             }
                                             if (isEditMode) {
-                                                OutlinedButton(
-                                                    shape = RectangleShape,
-                                                    onClick = {
-                                                        pkg.isMarked = !pkg.isMarked
-                                                        saveData()
+                                                Text(
+                                                    if (pkg.isMarked) "★" else "☆",
+                                                    color = if (pkg.isMarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                    fontSize = 18.sp,
+                                                    modifier = Modifier
+                                                        .clickable {
+                                                            pkg.isMarked = !pkg.isMarked
+                                                            saveData()
+                                                        }
+                                                        .padding(horizontal = 8.dp)
+                                                )
+                                                Text(
+                                                    "≡",
+                                                    fontSize = 22.sp,
+                                                    color = if (selectedNodeIds.contains(pkg.id)) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outline
                                                     },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        if (pkg.isMarked) "★" else "☆",
-                                                        color = if (pkg.isMarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                                        fontSize = 20.sp
-                                                    )
-                                                }
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 12.dp)
+                                                        .pointerInput(pkg.id, displayedPackageIds) {
+                                                            detectDragGestures(
+                                                                onDragEnd = {
+                                                                    val rowsMoved = (packageOffsetY / packageRowHeightPx).roundToInt()
+                                                                    val fromIndex = displayedPackageIds.indexOf(pkg.id)
+                                                                    val targetIndex = (fromIndex + rowsMoved)
+                                                                        .coerceIn(0, displayedPackageIds.lastIndex)
+                                                                    if (fromIndex >= 0 && targetIndex != fromIndex) {
+                                                                        val reorderedVisible = sortedPackages.toMutableList()
+                                                                        val moved = reorderedVisible.removeAt(fromIndex)
+                                                                        reorderedVisible.add(targetIndex.coerceIn(0, reorderedVisible.size), moved)
+                                                                        val visibleIds = displayedPackageIds.toSet()
+                                                                        var nextVisibleIndex = 0
+                                                                        packages = packages.map { current ->
+                                                                            if (current.id in visibleIds) {
+                                                                                reorderedVisible[nextVisibleIndex++]
+                                                                            } else {
+                                                                                current
+                                                                            }
+                                                                        }
+                                                                        homeSortOrder = "custom"
+                                                                        prefs.edit().putString("home_sort_order", "custom").apply()
+                                                                        saveData()
+                                                                    }
+                                                                    packageOffsetY = 0f
+                                                                },
+                                                                onDragCancel = { packageOffsetY = 0f },
+                                                                onDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    packageOffsetY += dragAmount.y
+                                                                }
+                                                            )
+                                                        }
+                                                )
                                             } else if (pkg.isMarked) {
                                                 Text("★", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
                                             }
