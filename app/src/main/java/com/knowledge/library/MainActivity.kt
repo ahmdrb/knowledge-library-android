@@ -3435,7 +3435,10 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
                 
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy((-4).dp)
+                ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -3574,16 +3577,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             }
                         )
                     }
-                }
-
-                OutlinedTextField(
-                    shape = RectangleShape,
-                    value = searchQuery,
+                    OutlinedTextField(
+                        shape = RectangleShape,
+                        value = searchQuery,
                     onValueChange = {
                         searchQuery = it
                         if (it.isNotBlank()) selectedTagFilter = null
                     },
-                    label = { Text("Search deeply...") },
+                    label = { Text("Search...") },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
@@ -3594,6 +3595,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+                }
 
                 if (searchQuery.isNotBlank()) {
                     if (searchResults.isEmpty()) Text("No items found for '$searchQuery'.", modifier = Modifier.padding(16.dp))
