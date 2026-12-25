@@ -46,7 +46,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -1644,7 +1643,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    var isSearchFocused by remember { mutableStateOf(false) }
     var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showPermanentDeleteDialog by remember { mutableStateOf(false) }
@@ -3628,8 +3626,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
-                            .onFocusChanged { isSearchFocused = it.isFocused },
+                            .height(48.dp),
                         singleLine = true
                     )
                 }
