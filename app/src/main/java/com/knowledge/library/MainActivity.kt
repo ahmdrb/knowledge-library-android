@@ -3419,22 +3419,26 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Text(if (isDarkMode) "Dark mode" else "Light mode")
                             }
                         )
-                        FlatFilterOption(
-                            selected = false,
-                            onClick = {
-                                isSearchBoxVisible = !isSearchBoxVisible
-                                if (!isSearchBoxVisible) {
-                                    searchQuery = ""
-                                    focusManager.clearFocus()
-                                }
-                            },
-                            label = {
-                                val iconColor = MaterialTheme.colorScheme.onSurface
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Canvas(modifier = Modifier.size(24.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .clickable {
+                                    isSearchBoxVisible = !isSearchBoxVisible
+                                    if (!isSearchBoxVisible) {
+                                        searchQuery = ""
+                                        focusManager.clearFocus()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val iconColor = MaterialTheme.colorScheme.onSurface
+                            Box(
+                                modifier = Modifier.size(22.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.size(22.dp)) {
                                         val strokeWidth = 1.8.dp.toPx()
                                         val lensCenter = Offset(size.width * 0.39f, size.height * 0.39f)
                                         val lensRadius = size.width * 0.25f
@@ -3455,19 +3459,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                                         )
                                     }
-                                    if (!isSearchBoxVisible) {
-                                        Text(
-                                            "×",
-                                            modifier = Modifier.offset(x = (-2.dp), y = (-2.dp)),
-                                            fontSize = 9.sp,
-                                            lineHeight = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = iconColor
-                                        )
-                                    }
+                                if (!isSearchBoxVisible) {
+                                    Text(
+                                        "×",
+                                        modifier = Modifier.offset(x = (-2.dp), y = (-2.dp)),
+                                        fontSize = 9.sp,
+                                        lineHeight = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = iconColor
+                                    )
                                 }
                             }
-                        )
+                        }
                     }
                     if (isSearchBoxVisible) {
                         OutlinedTextField(
