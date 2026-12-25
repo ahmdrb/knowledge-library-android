@@ -3437,7 +3437,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy((-4).dp)
+                    verticalArrangement = Arrangement.spacedBy((-8).dp)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
