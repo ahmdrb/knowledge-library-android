@@ -3602,10 +3602,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             if (it.isNotBlank()) selectedTagFilter = null
                         },
                         placeholder = {
-                            Text(
-                                "Search...",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Search...")
                         },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
