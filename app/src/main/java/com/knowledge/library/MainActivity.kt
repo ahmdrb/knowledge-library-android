@@ -1082,6 +1082,7 @@ data class LibraryPackage(
     var isMarked: Boolean = false,
     var lastOpenedAt: Long = 0L,
     var lastEditedAt: Long = 0L,
+    var createdAt: Long = System.currentTimeMillis(),
     var nodes: MutableList<Node> = mutableListOf(),
     var subtitle: String = "",
     var content: String = "",
@@ -1116,7 +1117,8 @@ data class LibraryPackage(
         contentFiles.forEach { files.put(it.toJson()) }
         val tagsArray = JSONArray()
         tags.forEach { tagsArray.put(it) }
-        return obj.put("nodes", arr).put("customFields", fields)
+        return obj.put("createdAt", createdAt)
+            .put("nodes", arr).put("customFields", fields)
             .put("contentLinks", links).put("contentFormats", formats)
             .put("contentImages", images).put("contentFiles", files)
             .put("tags", tagsArray)
@@ -1160,6 +1162,7 @@ data class LibraryPackage(
                 isMarked = obj.optBoolean("isMarked", false),
                 lastOpenedAt = 0L,
                 lastEditedAt = 0L,
+                createdAt = obj.optLong("createdAt", 0L),
                 nodes = nodes,
                 subtitle = obj.optString("subtitle", ""),
                 content = obj.optString("content", ""),
@@ -1698,7 +1701,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var newCollectionTitle by remember { mutableStateOf("") }
     var showHomeActionsMenu by remember { mutableStateOf(false) }
     var showHomeSortMenu by remember { mutableStateOf(false) }
-    var homeSortOrder by remember { mutableStateOf((prefs.getString("home_sort_order", "custom") ?: "custom").takeIf { it in setOf("custom", "title_asc", "title_desc") } ?: "custom") }
+    var homeSortOrder by remember {
+        mutableStateOf(
+            (prefs.getString("home_sort_order", "custom") ?: "custom")
+                .takeIf { it in setOf("custom", "title_asc", "title_desc", "recently_added", "first_added") }
+                ?: "custom"
+        )
+    }
     var showAddNodeDialog by remember { mutableStateOf(false) }
     var newNodeTitle by remember { mutableStateOf("") }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -1946,7 +1955,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             deletedAt = pkg.deletedAt,
             isMarked = pkg.isMarked,
             lastOpenedAt = pkg.lastOpenedAt,
-            lastEditedAt = pkg.lastEditedAt
+            lastEditedAt = pkg.lastEditedAt,
+            createdAt = pkg.createdAt
         )
     }
 
@@ -1964,7 +1974,18 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             val key = "workspace_data_" + workspaceId
             val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
             val list = mutableListOf<LibraryPackage>()
-            for (i in 0 until arr.length()) list.add(LibraryPackage.fromJson(arr.getJSONObject(i)))
+            for (i in 0 until arr.length()) {
+                val item = LibraryPackage.fromJson(arr.getJSONObject(i))
+                if (item.createdAt <= 0L) item.createdAt = i.toLong() + 1L
+                list.add(item)
+            }
+            // Older app versions did not store creation dates. Use the saved
+            // top-level order as a one-time chronological baseline.
+            if ((0 until arr.length()).any { arr.getJSONObject(it).optLong("createdAt", 0L) <= 0L }) {
+                val migrated = JSONArray()
+                list.forEach { migrated.put(it.toJson()) }
+                prefs.edit().putString(key, migrated.toString()).apply()
+            }
             packages = list
             val relationshipArray = JSONArray(
                 prefs.getString("workspace_relationships_" + workspaceId, "[]") ?: "[]"
@@ -2366,6 +2387,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             created.deletedAt = 0L
             created.lastOpenedAt = 0L
             created.lastEditedAt = now
+            created.createdAt = now
             created.subtitle = ""
             created.content = ""
             created.customFields = created.customFields.keys.associateWith { "" }.toMutableMap()
@@ -2641,6 +2663,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             duplicate.isMarked = false
             duplicate.lastOpenedAt = 0L
             duplicate.lastEditedAt = now
+            duplicate.createdAt = now
 
             val duplicatedRelationships = relationships
                 .filter { idMap.containsKey(it.sourceItemId) || idMap.containsKey(it.targetItemId) }
@@ -2973,7 +2996,14 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 }
 
+                // Older exports may not contain creation dates. Preserve
+                // their listed order as a chronological baseline.
+                val importBaseTime = System.currentTimeMillis()
+                importedPackages.forEachIndexed { index, item ->
+                    if (item.createdAt <= 0L) item.createdAt = importBaseTime + index
+                }
                 if (isItemImport) {
+                    importedPackages.forEach { it.createdAt = importBaseTime }
                     packages = packages + importedPackages
                     relationships = relationships + importedRelationships
                 } else {
@@ -3587,10 +3617,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             selected = false,
                             onClick = { onToggleDarkMode(!isDarkMode) },
                             label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (isDarkMode) "Dark mode" else "Light mode")
-                                    Text("  ↔", color = MaterialTheme.colorScheme.primary)
-                                }
+                                Text(if (isDarkMode) "Dark mode" else "Light mode")
                             }
                         )
                     }
@@ -3739,6 +3766,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     val sortedPackages = when (homeSortOrder) {
                         "title_asc" -> filteredPackages.sortedBy { it.title.trim().lowercase() }
                         "title_desc" -> filteredPackages.sortedByDescending { it.title.trim().lowercase() }
+                        "recently_added" -> filteredPackages.sortedByDescending { it.createdAt }
+                        "first_added" -> filteredPackages.sortedBy { it.createdAt }
                         else -> filteredPackages
                     }
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -3761,7 +3790,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 when (homeSortOrder) {
                                     "title_asc" -> "A–Z"
                                     "title_desc" -> "Z–A"
-                                    else -> "Custom order"
+                                    "recently_added" -> "Recently added"
+                                    "first_added" -> "First added"
+                                    else -> "Default order"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
@@ -3774,9 +3805,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             containerColor = MaterialTheme.colorScheme.background
                         ) {
                             listOf(
-                                "custom" to "Custom order",
+                                "custom" to "Default order",
                                 "title_asc" to "Title: A–Z",
                                 "title_desc" to "Title: Z–A",
+                                "recently_added" to "Recently added",
+                                "first_added" to "First added"
                             ).forEach { (value, label) ->
                                 DropdownMenuItem(
                                     text = {
@@ -3803,19 +3836,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     key(refreshCounter) {
                         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                             items(sortedPackages, key = { it.id }) { pkg ->
-                                var packageOffsetY by remember(pkg.id) { mutableStateOf(0f) }
-                                val packageRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
-                                val displayedPackageIds = sortedPackages.map { it.id }
                                 FlatSection(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .graphicsLayer {
-                                                translationY = packageOffsetY
-                                                shadowElevation = 0f
-                                            }
-                                            .zIndex(if (packageOffsetY != 0f) 1f else 0f)
-                                    ) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -3897,50 +3919,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                             saveData()
                                                         }
                                                         .padding(horizontal = 8.dp)
-                                                )
-                                                Text(
-                                                    "≡",
-                                                    fontSize = 22.sp,
-                                                    color = if (selectedNodeIds.contains(pkg.id)) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.outline
-                                                    },
-                                                    modifier = Modifier
-                                                        .padding(horizontal = 12.dp)
-                                                        .pointerInput(pkg.id, displayedPackageIds) {
-                                                            detectDragGestures(
-                                                                onDragEnd = {
-                                                                    val rowsMoved = (packageOffsetY / packageRowHeightPx).roundToInt()
-                                                                    val fromIndex = displayedPackageIds.indexOf(pkg.id)
-                                                                    val targetIndex = (fromIndex + rowsMoved)
-                                                                        .coerceIn(0, displayedPackageIds.lastIndex)
-                                                                    if (fromIndex >= 0 && targetIndex != fromIndex) {
-                                                                        val reorderedVisible = sortedPackages.toMutableList()
-                                                                        val moved = reorderedVisible.removeAt(fromIndex)
-                                                                        reorderedVisible.add(targetIndex.coerceIn(0, reorderedVisible.size), moved)
-                                                                        val visibleIds = displayedPackageIds.toSet()
-                                                                        var nextVisibleIndex = 0
-                                                                        packages = packages.map { current ->
-                                                                            if (current.id in visibleIds) {
-                                                                                reorderedVisible[nextVisibleIndex++]
-                                                                            } else {
-                                                                                current
-                                                                            }
-                                                                        }
-                                                                        homeSortOrder = "custom"
-                                                                        prefs.edit().putString("home_sort_order", "custom").apply()
-                                                                        saveData()
-                                                                    }
-                                                                    packageOffsetY = 0f
-                                                                },
-                                                                onDragCancel = { packageOffsetY = 0f },
-                                                                onDrag = { change, dragAmount ->
-                                                                    change.consume()
-                                                                    packageOffsetY += dragAmount.y
-                                                                }
-                                                            )
-                                                        }
                                                 )
                                             } else if (pkg.isMarked) {
                                                 Text("★", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
