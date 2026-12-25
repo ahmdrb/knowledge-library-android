@@ -3386,73 +3386,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                 .padding(horizontal = 0.dp)
         ) {
             if (selectedPkgId == null || selectedPkg == null) {
-                if (isEditMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            shape = RectangleShape,
-                            enabled = isEditMode,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MaterialTheme.colorScheme.background
-                            ),
-                            onClick = { if (isEditMode) showAddCollectionDialog = true }
-                        ) { Text("New item") }
-                        Box {
-                            OutlinedButton(
-                                shape = RectangleShape,
-                                onClick = { showHomeActionsMenu = true },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.background
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text("⋯", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            DropdownMenu(
-                                expanded = showHomeActionsMenu,
-                                onDismissRequest = { showHomeActionsMenu = false },
-                                containerColor = MaterialTheme.colorScheme.background
-                            ) {
-                                DropdownMenuItem(text = { Text("Paste text") }, onClick = {
-                                    showHomeActionsMenu = false
-                                    showPasteDialog = true
-                                })
-                                DropdownMenuItem(text = { Text("AI import") }, onClick = {
-                                    showHomeActionsMenu = false
-                                    aiImportTopic = ""
-                                    aiImportResponse = ""
-                                    showAiImportDialog = true
-                                })
-                                DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
-                                    showHomeActionsMenu = false
-                                    clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
-                                    Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
-                                })
-                                Divider()
-                                DropdownMenuItem(
-                                    text = { Text("Check link integrity") },
-                                    onClick = {
-                                        showHomeActionsMenu = false
-                                        showLinkIntegrityDialog = true
-                                    }
-                                )
-                                Divider()
-                                DropdownMenuItem(text = { Text("Import backup") }, onClick = {
-                                    showHomeActionsMenu = false
-                                    importLauncher.launch(arrayOf("application/json", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                                })
-                                DropdownMenuItem(text = { Text("Export backup") }, onClick = {
-                                    showHomeActionsMenu = false
-                                    exportLauncher.launch("knowledge-library-backup.zip")
-                                })
-                            }
-                        }
-                    }
-                }
-                
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy((-8).dp)
@@ -3589,6 +3522,71 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 )
                             }
                         )
+                        if (isEditMode) {
+                            FlatFilterOption(
+                                selected = false,
+                                onClick = { showAddCollectionDialog = true },
+                                label = {
+                                    Text(
+                                        "New item",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                            Box {
+                                FlatFilterOption(
+                                    selected = false,
+                                    onClick = { showHomeActionsMenu = true },
+                                    label = {
+                                        Text(
+                                            "⋯",
+                                            fontSize = 24.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                )
+                                DropdownMenu(
+                                    expanded = showHomeActionsMenu,
+                                    onDismissRequest = { showHomeActionsMenu = false },
+                                    containerColor = MaterialTheme.colorScheme.background
+                                ) {
+                                    DropdownMenuItem(text = { Text("Paste text") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        showPasteDialog = true
+                                    })
+                                    DropdownMenuItem(text = { Text("AI import") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        aiImportTopic = ""
+                                        aiImportResponse = ""
+                                        showAiImportDialog = true
+                                    })
+                                    DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
+                                        Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
+                                    })
+                                    Divider()
+                                    DropdownMenuItem(
+                                        text = { Text("Check link integrity") },
+                                        onClick = {
+                                            showHomeActionsMenu = false
+                                            showLinkIntegrityDialog = true
+                                        }
+                                    )
+                                    Divider()
+                                    DropdownMenuItem(text = { Text("Import backup") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        importLauncher.launch(arrayOf("application/json", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                                    })
+                                    DropdownMenuItem(text = { Text("Export backup") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        exportLauncher.launch("knowledge-library-backup.zip")
+                                    })
+                                }
+                            }
+                        }
                         FlatFilterOption(
                             selected = false,
                             onClick = { onToggleDarkMode(!isDarkMode) },
