@@ -3116,7 +3116,17 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { snackbarData ->
+                Snackbar(
+                    snackbarData = snackbarData,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    actionColor = MaterialTheme.colorScheme.primary,
+                    dismissActionContentColor = MaterialTheme.colorScheme.onBackground
+                )
+            }
+        },
         topBar = {
             if (selectedPkgId == null || selectedPkg == null) {
                 Spacer(Modifier.statusBarsPadding())
@@ -4480,6 +4490,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     if (showPermanentDeleteDialog && pendingPermanentDeleteIds.isNotEmpty()) {
         val deleteCount = pendingPermanentDeleteIds.size
         AlertDialog(
+            containerColor = MaterialTheme.colorScheme.background,
             onDismissRequest = {
                 showPermanentDeleteDialog = false
                 pendingPermanentDeleteIds = emptySet()
