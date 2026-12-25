@@ -30,6 +30,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1547,6 +1549,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val clipboardManager = LocalClipboardManager.current
     val prefs = context.getSharedPreferences("knowledge-library-native", 0)
     val scope = rememberCoroutineScope()
@@ -3384,6 +3387,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     }
                 )
                 .padding(horizontal = 0.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { focusManager.clearFocus() })
+                }
         ) {
             if (selectedPkgId == null || selectedPkg == null) {
                 Column(
@@ -3605,7 +3611,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         searchQuery = it
                         if (it.isNotBlank()) selectedTagFilter = null
                     },
-                    label = { Text("Search...") },
+                    placeholder = { Text("Search...") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                        disabledBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    ),
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
