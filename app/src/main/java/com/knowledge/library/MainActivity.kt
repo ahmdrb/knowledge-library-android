@@ -3458,17 +3458,25 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                             strokeWidth = strokeWidth,
                                             cap = androidx.compose.ui.graphics.StrokeCap.Round
                                         )
+                                        if (!isSearchBoxVisible) {
+                                            val crossHalfSpan = lensRadius * 0.58f
+                                            val crossStrokeWidth = 1.6.dp.toPx()
+                                            drawLine(
+                                                color = iconColor,
+                                                start = Offset(lensCenter.x - crossHalfSpan, lensCenter.y - crossHalfSpan),
+                                                end = Offset(lensCenter.x + crossHalfSpan, lensCenter.y + crossHalfSpan),
+                                                strokeWidth = crossStrokeWidth,
+                                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                            )
+                                            drawLine(
+                                                color = iconColor,
+                                                start = Offset(lensCenter.x + crossHalfSpan, lensCenter.y - crossHalfSpan),
+                                                end = Offset(lensCenter.x - crossHalfSpan, lensCenter.y + crossHalfSpan),
+                                                strokeWidth = crossStrokeWidth,
+                                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                            )
+                                        }
                                     }
-                                if (!isSearchBoxVisible) {
-                                    Text(
-                                        "✕",
-                                        modifier = Modifier.offset(x = (-2.dp), y = (-2.dp)),
-                                        fontSize = 13.sp,
-                                        lineHeight = 13.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = iconColor
-                                    )
-                                }
                             }
                         }
                     }
