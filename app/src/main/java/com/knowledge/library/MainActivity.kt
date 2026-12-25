@@ -3461,11 +3461,11 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     }
                                 if (!isSearchBoxVisible) {
                                     Text(
-                                        "×",
+                                        "✕",
                                         modifier = Modifier.offset(x = (-2.dp), y = (-2.dp)),
-                                        fontSize = 9.sp,
-                                        lineHeight = 9.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = FontWeight.Black,
                                         color = iconColor
                                     )
                                 }
