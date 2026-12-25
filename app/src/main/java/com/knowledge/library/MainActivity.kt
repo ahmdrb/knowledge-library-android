@@ -1646,7 +1646,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    var searchScope by remember { mutableStateOf("all") }
     var showStarredOnly by remember { mutableStateOf(false) }
     var showPermanentDeleteDialog by remember { mutableStateOf(false) }
     var pendingPermanentDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -1849,7 +1848,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         }
     }
 
-    val searchResults = remember(searchQuery, packages, refreshCounter, searchScope, searchFilterPkgId, showStarredOnly) {
+    val searchResults = remember(searchQuery, packages, refreshCounter, searchFilterPkgId, showStarredOnly) {
         if (searchQuery.isBlank()) emptyList()
         else {
             val results = mutableListOf<SearchResult>()
@@ -3283,15 +3282,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                         FlatToolbarAction(
                             label = "Select all",
                             modifier = Modifier.weight(1f),
+                            color = if (isEditMode) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
                             drawSeparator = false,
                             onClick = {
-                                val ids = linkedSetOf<String>()
-                                nodesToDisplay.forEach { node -> collectNodeSubtreeIds(node, ids) }
-                                if (ids.isEmpty()) {
-                                    Toast.makeText(context, "There are no child items to select.", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    selectionMode = true
-                                    selectedNodeIds = ids
+                                if (isEditMode) {
+                                    val ids = linkedSetOf<String>()
+                                    nodesToDisplay.forEach { node -> collectNodeSubtreeIds(node, ids) }
+                                    if (ids.isEmpty()) {
+                                        Toast.makeText(context, "There are no child items to select.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        selectionMode = true
+                                        selectedNodeIds = ids
+                                    }
                                 }
                             }
                         )
@@ -3338,7 +3341,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             }
         },
         bottomBar = {
-            if (selectionMode) {
+            if (selectionMode && isEditMode) {
                 BottomAppBar(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground,
@@ -3434,32 +3437,34 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
                             .horizontalScroll(rememberScrollState())
                     ) {
-                        FlatFilterOption(
-                            selected = searchScope == "all" && searchFilterPkgId == null && !showStarredOnly && selectedTagFilter == null,
-                            onClick = {
-                                searchScope = "all"
-                                searchFilterPkgId = null
-                                showStarredOnly = false
-                                selectedTagFilter = null
-                            },
-                            label = { Text("All") }
-                        )
                         Box {
-                            FlatFilterOption(
-                                selected = false,
-                                onClick = { showWorkspaceMenu = true },
-                                label = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FlatFilterOption(
+                                    selected = !showStarredOnly && selectedTagFilter == null && searchFilterPkgId == null,
+                                    onClick = {
+                                        searchFilterPkgId = null
+                                        showStarredOnly = false
+                                        selectedTagFilter = null
+                                    },
+                                    label = {
                                         Text(
                                             activeWorkspace?.name ?: "Your Workspace",
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(" ▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { showWorkspaceMenu = true }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                            )
+                            }
                             DropdownMenu(
                                 expanded = showWorkspaceMenu,
                                 onDismissRequest = { showWorkspaceMenu = false },
@@ -3882,7 +3887,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     .weight(1f)
                                                     .combinedClickable(
                                                         onClick = {
-                                                            if (selectionMode) {
+                                                            if (isEditMode && selectionMode) {
                                                                 setPackageSubtreeSelection(pkg, !selectedNodeIds.contains(pkg.id))
                                                             } else {
                                                                 selectedPkgId = pkg.id
@@ -3890,10 +3895,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                             }
                                                         },
                                                         onLongClick = {
-                                                            selectionMode = true
-                                                            selectedPkgId = null
-                                                            currentPathIds = emptyList()
-                                                            selectedNodeIds = packageSubtreeIds(pkg)
+                                                            if (isEditMode) {
+                                                                selectionMode = true
+                                                                selectedPkgId = null
+                                                                currentPathIds = emptyList()
+                                                                selectedNodeIds = packageSubtreeIds(pkg)
+                                                            }
                                                         }
                                                     )
                                                     .padding(vertical = 8.dp)
@@ -3901,11 +3908,19 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                 Text(
                                                     pkg.title,
                                                     style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = if (isEditMode) 1 else Int.MAX_VALUE,
+                                                    overflow = if (isEditMode) TextOverflow.Ellipsis else TextOverflow.Clip
                                                 )
                                                 if (pkg.subtitle.isNotBlank()) {
                                                     Spacer(Modifier.height(4.dp))
-                                                    Text(pkg.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(
+                                                        pkg.subtitle,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = if (isEditMode) 1 else 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
                                             if (isEditMode) {
@@ -4326,7 +4341,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         label = { Text("Main content") },
                                         placeholder = { Text("Write here") },
                                         modifier = Modifier.fillMaxWidth(),
-                                        minLines = 7,
+                                        minLines = 4,
+                                        maxLines = 10,
                                         shape = RoundedCornerShape(0.dp)
                                     )
                                     if (selectedPhrase.isNotBlank()) {
@@ -5394,8 +5410,8 @@ fun FlatFilterOption(
                 )
             }
             .clickable(onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .height(48.dp)
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         label()
@@ -5449,13 +5465,15 @@ fun NodeRow(
                     .fillMaxWidth()
                     .combinedClickable(
                         onClick = {
-                            if (selectionMode) {
+                            if (isEditMode && selectionMode) {
                                 onSelect(node, !selectedNodeIds.contains(node.id))
                             } else {
                                 onOpenNodePath(pathToNode)
                             }
                         },
-                        onLongClick = { onLongPress(node) }
+                        onLongClick = {
+                            if (isEditMode) onLongPress(node)
+                        }
                     )
                     .padding(start = 8.dp + ((depth - 1).coerceAtLeast(0) * 12).dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
             ) {
@@ -5488,7 +5506,9 @@ fun NodeRow(
                         node.title,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (isEditMode) 1 else Int.MAX_VALUE,
+                        overflow = if (isEditMode) TextOverflow.Ellipsis else TextOverflow.Clip
                     )
                     if (node.subtitle.isNotBlank() && !isEditMode) {
                         Spacer(Modifier.height(3.dp))
