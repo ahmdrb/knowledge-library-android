@@ -3807,7 +3807,15 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 val packageRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
                                 val displayedPackageIds = sortedPackages.map { it.id }
                                 FlatSection(modifier = Modifier.fillMaxWidth()) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = packageOffsetY
+                                                shadowElevation = 0f
+                                            }
+                                            .zIndex(if (packageOffsetY != 0f) 1f else 0f)
+                                    ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -3815,11 +3823,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                                     if (selectedNodeIds.contains(pkg.id)) MaterialTheme.colorScheme.primaryContainer
                                                     else MaterialTheme.colorScheme.surface
                                                 )
-                                                .graphicsLayer {
-                                                    translationY = packageOffsetY
-                                                    shadowElevation = 0f
-                                                }
-                                                .zIndex(if (packageOffsetY != 0f) 1f else 0f)
                                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
