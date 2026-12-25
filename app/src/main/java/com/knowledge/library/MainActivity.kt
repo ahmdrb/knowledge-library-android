@@ -3437,24 +3437,37 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
                             .horizontalScroll(rememberScrollState())
                     ) {
-                        Box {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                FlatFilterOption(
-                                    selected = !showStarredOnly && selectedTagFilter == null && searchFilterPkgId == null,
-                                    onClick = {
-                                        searchFilterPkgId = null
-                                        showStarredOnly = false
-                                        selectedTagFilter = null
-                                    },
-                                    label = {
-                                        Text(
-                                            activeWorkspace?.name ?: "Your Workspace",
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (!showStarredOnly && selectedTagFilter == null && searchFilterPkgId == null) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
                                     }
                                 )
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .widthIn(min = 72.dp, max = 180.dp)
+                                        .clickable {
+                                            searchFilterPkgId = null
+                                            showStarredOnly = false
+                                            selectedTagFilter = null
+                                        }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        activeWorkspace?.name ?: "Your Workspace",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .height(48.dp)
@@ -3552,36 +3565,32 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 )
                             }
                         )
-                        if (isEditMode) {
+                        Box {
                             FlatFilterOption(
                                 selected = false,
-                                onClick = { showAddCollectionDialog = true },
+                                onClick = {
+                                    if (isEditMode) showHomeActionsMenu = true
+                                },
                                 label = {
                                     Text(
-                                        "New item",
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false
+                                        "⋯",
+                                        fontSize = 24.sp,
+                                        color = if (isEditMode) MaterialTheme.colorScheme.onSurface
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                                     )
                                 }
                             )
-                            Box {
-                                FlatFilterOption(
-                                    selected = false,
-                                    onClick = { showHomeActionsMenu = true },
-                                    label = {
-                                        Text(
-                                            "⋯",
-                                            fontSize = 24.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                )
+                            if (isEditMode) {
                                 DropdownMenu(
                                     expanded = showHomeActionsMenu,
                                     onDismissRequest = { showHomeActionsMenu = false },
                                     containerColor = MaterialTheme.colorScheme.background
                                 ) {
+                                    DropdownMenuItem(text = { Text("New item") }, onClick = {
+                                        showHomeActionsMenu = false
+                                        showAddCollectionDialog = true
+                                    })
+                                    Divider()
                                     DropdownMenuItem(text = { Text("Paste text") }, onClick = {
                                         showHomeActionsMenu = false
                                         showPasteDialog = true
