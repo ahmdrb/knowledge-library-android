@@ -3621,7 +3621,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
                             focusedTrailingIconColor = MaterialTheme.colorScheme.primary,
                             unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            focusedPlaceholderColor = MaterialTheme.colorScheme.primary,
                             unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         modifier = Modifier
