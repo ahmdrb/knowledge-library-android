@@ -326,124 +326,6 @@ Start immediately with the unnumbered root topic. Apply all requirements above, 
 Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
 """
 
-val AI_PROMPT_FILE = """
-UNIVERSAL KNOWLEDGE OUTLINE GENERATOR — FILE EDITION
-KNOWLEDGE LIBRARY ANDROID APK
-
-TASK
-Analyze the file or files provided by the user and transform their substantive knowledge into a comprehensive, deeply hierarchical Knowledge Outline suitable for direct import into the Knowledge Library Android APK as plain text.
-Supported formats include PDF, SRT, TXT, DOCX, EPUB, HTML, Markdown, transcripts, textbooks, lecture notes, research papers, and other readable documents.
-Do not merely summarize the document or reproduce its table of contents. Extract, distinguish, consolidate, and reorganize its meaningful knowledge into a precise conceptual hierarchy.
-
-1. SOURCE FIDELITY
-Treat the provided file(s) as the controlling source. Base the outline on concepts, definitions, explanations, theories, classifications, methods, processes, examples, entities, arguments, evidence, relationships, limitations, and other substantive information actually present or clearly supported by the source.
-Do not add unrelated concepts or silently substitute general knowledge. Do not invent facts, examples, entities, relationships, or details missing from the source. Reasonable interpretation is allowed to organize the material, but do not present unsupported inferences as established facts.
-If multiple files are provided, combine them unless instructed otherwise. Consolidate duplicates while preserving meaningful differences and contradictions. Do not silently resolve conflicting claims. If a source is partly unreadable or inaccessible, use only what can be inspected and do not claim to have processed unavailable material.
-
-2. EXTRACT THE KNOWLEDGE
-Identify the source's main subject, domains, recurring themes, terminology, definitions, principles, theories, models, frameworks, classifications, systems, components, processes, stages, methods, techniques, tools, applications, historical developments, important entities, arguments, evidence, relationships, examples, limitations, risks, exceptions, and controversies as relevant.
-This is a guide, not a mandatory template. Include only dimensions supported by the source.
-Consolidate repeated discussion of the same concept unless occurrences represent genuinely different meanings or applications. Do not omit a meaningful concept just because it appears briefly or outside the main text, such as in a table, diagram, caption, example, footnote, or appendix, provided that content is accessible and interpretable.
-Exclude filler, greetings, repetition, unrelated tangents, administrative announcements, promotional language, and extraction artifacts unless they have independent relevance.
-
-3. ONE PRINCIPAL CONCEPT PER NODE
-Each node must represent one identifiable concept, category, entity, theory, method, process, system, component, technique, classification, historical period, institution, application, or other meaningful unit supported by the source.
-Separate distinct concepts into individual sibling nodes whenever each can be meaningfully defined, understood, researched, applied, or expanded independently. Do not combine independent concepts merely because they are related or discussed together.
-For example, distinguish Music Composition, Music Arrangement, Music Production, Audio Mixing, Audio Mastering, and Audio Restoration when the source supports those distinctions.
-Avoid commas, slashes, ampersands, and conjunctions used to conceal lists of independent concepts. Preserve established compound terms, recognized names, integrated systems, and genuinely inseparable concepts.
-When uncertain, ask whether each concept has its own definition, distinguishing characteristics, methods, applications, classifications, or subcategories, and whether separation improves understanding or navigation. If yes, generally give it its own node. Do not over-fragment into trivial distinctions, redundant synonyms, arbitrary subdivisions, or poorly established categories. Do not import distinctions merely because they exist in the wider field.
-
-4. ACCURATE HIERARCHY
-Represent genuine conceptual relationships, not mere associations. Use a parent when its children are genuinely its subtypes, components, stages, methods, properties, applications, subordinate concepts, or constituent categories.
-Place concepts at the same level when they occupy the same conceptual level within the same category. Avoid arbitrary parent categories, unrelated groupings, duplicates, redundant restatements, and invalid parent-child relationships.
-Keep distinct dimensions separate when relevant, such as theories versus methods, systems versus components, processes versus stages, tools versus techniques, causes versus effects, problems versus solutions, benefits versus limitations, and historical periods versus events. Apply only distinctions that clarify the source.
-Reorganize concepts when useful; do not blindly follow the source's page order, chapter order, timestamps, or headings. Original headings are evidence of organization, not mandatory final branches.
-
-5. COVERAGE AND DEPTH
-Capture the source's substantive knowledge comprehensively. Include relevant foundations, definitions, principles, classifications, mechanisms, components, processes, methods, tools, applications, relationships, benefits, limitations, risks, solutions, examples, case studies, historical context, exceptions, controversies, and specialized concepts when present.
-For broad, information-rich sources, approximately 150–250 meaningful nodes may be appropriate, but this is not a quota, minimum, or maximum. Produce fewer for short or narrow sources. Never invent material to increase node count or expand a source into an outline of the entire field without permission.
-Typically use 3–6 major domains when appropriate, but follow the source's actual scope. Continue subdividing while important, supported, independently meaningful distinctions remain. Balance detail across major domains according to their complexity and the amount of information available. Prefer concise, specific labels over compressed lists. Every node must be meaningful in the context of its parent.
-
-6. FILE-TYPE HANDLING
-PDF: Inspect all accessible relevant text and, when available, page images for scanned text, diagrams, tables, and captions. Do not assume text extraction captured everything.
-SRT: Ignore timestamps and subtitle sequence numbers. Reconstruct meaning across fragmented subtitle entries; consolidate split sentences, repeated dialogue, filler, and transcription artifacts when they add no knowledge. Do not turn timestamps, indices, sentence fragments, or speaker changes into knowledge nodes. Preserve meaningful differences in speakers' arguments or positions.
-TXT and transcripts: Analyze the full accessible text, not just headings or frequent keywords.
-DOCX, EPUB, HTML, Markdown, and similar formats: Use accessible headings, paragraphs, lists, tables, captions, and other meaningful structures, but reorganize them conceptually when useful.
-Visuals and tables: Include substantive content only when it can be inspected and interpreted reliably. Never guess inaccessible visual content.
-
-7. STRICT SOURCE MODE
-Use STRICT SOURCE MODE by default. Build the outline from the provided file(s), not from unrestricted knowledge of the general subject. Do not add outside facts, external taxonomies, extra theories, or background material merely to make the outline appear more comprehensive.
-If the user explicitly requests knowledge expansion, expand beyond the source only as requested and clearly follow any distinction they specify between source-derived and external concepts. Do not add citations, bibliographies, source annotations, or explanations to individual nodes.
-If the file is empty, unreadable, inaccessible, or too limited to support a meaningful outline, do not fabricate one. Explain the limitation outside the outline and ask for an accessible file or clarification when necessary. Make the outline proportionate to the source.
-
-8. EXACT OUTPUT FORMAT
-Return a plain-text hierarchical outline. The first line contains only the unnumbered root topic. Choose the source title if it accurately represents the principal subject; otherwise use a concise, accurate title based on the actual content. Do not use a generic root such as “Document Analysis” unless that is the subject.
-Every subsequent line is exactly one node. Use concise labels only; no descriptions or paragraphs attached to nodes. Do not include introductions, summaries, citations, source lists, commentary, or progress updates inside the outline.
-Do not use Markdown bullets, tables, code fences, emojis, decorative separators, or extra unnumbered headings. Do not leave blank lines between outline nodes.
-
-9. MANDATORY APK INDENTATION
-Follow this convention exactly:
-- Root topic: zero leading spaces, unnumbered.
-- Root's direct children: zero leading spaces, numbered locally.
-- Second hierarchy level: exactly 4 ordinary ASCII spaces.
-- Third hierarchy level: exactly 8 ordinary ASCII spaces.
-- Fourth hierarchy level: exactly 12 ordinary ASCII spaces.
-- Continue adding exactly 4 spaces per deeper level.
-
-Example format:
-Subject Name
-1. Foundations
-2. Classification
-    1. Major Categories
-        1. Category One
-        2. Category Two
-    2. Classification Principles
-3. Applications
-
-The root and its direct children have the same indentation. The root is distinguished by being the unnumbered first line. Do not indent the root's direct children by four spaces. Use ordinary ASCII spaces only—never tabs, nonbreaking spaces, or other whitespace. Every child must follow its parent, siblings must have identical indentation, and no hierarchy level may be skipped.
-
-10. LOCAL NUMBERING
-Number siblings independently under each parent:
-- Start each sibling group at 1 and increase sequentially by 1.
-- Use “1. Node Title”: one period and one space after the local number.
-- Restart at 1 under every new parent.
-- Never use full decimal paths such as 1.2.3.
-- Do not duplicate or skip sibling numbers.
-- Root is unnumbered; its direct children are numbered 1, 2, 3, etc., with zero indentation.
-- If continuing an existing parent's children in a later part, continue that parent's numbering rather than restarting.
-
-11. PRE-OUTPUT VALIDATION
-Before returning each part, check:
-SOURCE: The root accurately reflects the source; important concepts are included; unsupported external knowledge is absent; duplicates are consolidated; meaningful distinctions and contradictions are preserved; inaccessible content is not claimed as inspected.
-STRUCTURE: First line is only the root; root has no leading spaces; each node occupies one line; no blank lines occur inside the outline; every parent precedes its children; no levels are skipped; indentation is exact and uses ASCII spaces.
-NUMBERING: Every node has the correct local number; sibling numbering is sequential and unique; numbering restarts under each parent; no decimal paths are used.
-CONCEPTS: Each node represents one principal concept unless a recognized compound term requires otherwise; parent-child relationships are valid; siblings share a conceptual level; duplicates, redundant synonyms, arbitrary distinctions, and needless parent-child restatements are removed; coverage is balanced according to the source.
-CLEANLINESS: No explanatory prose, bullets, tables, code fences, timestamps, subtitle indices, page numbers, or extraction artifacts appear as nodes; no unrelated text is included in the outline.
-
-Correct detected problems before output. Never claim validation succeeded unless the rules were actually checked.
-
-12. LONG OUTPUTS AND CONTINUATION
-Deliver the complete outline in one response when practical. If truncation is likely or the outline is too long to copy conveniently, divide it into consecutive parts. Approximately 12,000–16,000 characters per part is a practical target, not a requirement. Respect response limits and end at a clean branch boundary whenever possible.
-
-Part 1 begins with the unnumbered root and initial branches in their original order. Later parts continue exactly where the previous part ended:
-- Do not repeat the root or completed nodes.
-- Preserve ordering, hierarchy, indentation, and parent-child relationships.
-- Continue sibling numbering for an existing parent; restart only under a new parent.
-- Do not flatten the hierarchy or create a child before its parent.
-- Finish a top-level branch when practical; otherwise end after a complete sub-branch.
-
-If more content remains, put a brief continuation notice after the outline, separated by a blank line. Identify the last completed branch and the next branch to generate. This notice is not part of the outline and must not be imported.
-
-When the user says “Continue,” output only the next portion from the exact stopping point. Do not repeat earlier content.
-
-Treat all parts as segments of one continuous text file. When combining them, concatenate only the outline text in order, excluding continuation notices. Preserve every line, leading space, and number. Do not add a new root, reset numbering, or insert headings between parts. When the outline is complete, state that outside the outline.
-
-13. DIRECT OUTPUT
-Return the outline directly in chat as plain text. Do not create or attach a downloadable file as a substitute. Do not wrap the outline in code fences. Keep part labels, continuation notices, and completion notices outside the outline. Preserve leading spaces exactly. Do not promise that every outline will fit in one response.
-
-FINAL INSTRUCTION
-Analyze the user-provided file(s) and produce a comprehensive, deeply hierarchical, source-grounded Knowledge Outline. Start immediately with the unnumbered root topic when the source is accessible and sufficient. Prioritize source fidelity, independent concept separation, accurate hierarchy, meaningful coverage, local numbering, exact four-space indentation, and validation. Return only the outline and, if necessary, a clearly separated continuation or completion notice outside it.
-"""
 
 data class ContentFile(
     val id: String = UUID.randomUUID().toString(),
@@ -1208,54 +1090,6 @@ data class ItemRelationship(
     }
 }
 
-data class LinkIntegrityReport(
-    val brokenContentLinkIds: Set<String> = emptySet(),
-    val affectedItemTitles: List<String> = emptyList()
-) {
-    val hasIssues: Boolean
-        get() = brokenContentLinkIds.isNotEmpty()
-}
-
-fun inspectLinkIntegrity(packages: List<LibraryPackage>): LinkIntegrityReport {
-    val knownItemIds = linkedSetOf<String>()
-    fun collectNodeIds(node: Node) {
-        knownItemIds.add(node.id)
-        node.nodes.forEach { collectNodeIds(it) }
-    }
-    packages.forEach { pkg ->
-        knownItemIds.add(pkg.id)
-        pkg.nodes.forEach { collectNodeIds(it) }
-    }
-
-    val brokenLinkIds = linkedSetOf<String>()
-    val affectedTitles = linkedSetOf<String>()
-    fun inspectContentLinks(title: String, content: String, links: List<ContentLink>) {
-        links.forEach { link ->
-            val missingTarget = link.targetItemId !in knownItemIds
-            val missingPhrase = findPhraseOccurrence(content, link.phrase, link.occurrence) < 0
-            if (missingTarget || missingPhrase) {
-                brokenLinkIds.add(link.id)
-                affectedTitles.add(title.ifBlank { "Untitled item" })
-            }
-        }
-    }
-    fun inspectNodes(nodes: List<Node>) {
-        nodes.forEach { node ->
-            inspectContentLinks(node.title, node.content, node.contentLinks)
-            inspectNodes(node.nodes)
-        }
-    }
-    packages.forEach { pkg ->
-        inspectContentLinks(pkg.title, pkg.content, pkg.contentLinks)
-        inspectNodes(pkg.nodes)
-    }
-
-    return LinkIntegrityReport(
-        brokenContentLinkIds = brokenLinkIds,
-        affectedItemTitles = affectedTitles.take(8)
-    )
-}
-
 data class ItemReference(
     val id: String,
     val title: String,
@@ -1582,7 +1416,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var saveTemplateName by remember { mutableStateOf("") }
     var showTemplatePickerDialog by remember { mutableStateOf(false) }
     var showTemplateManagerDialog by remember { mutableStateOf(false) }
-    var showLinkIntegrityDialog by remember { mutableStateOf(false) }
     var showTemplateRenameDialog by remember { mutableStateOf(false) }
     var templateRenameTargetId by remember { mutableStateOf<String?>(null) }
     var templateRenameDraft by remember { mutableStateOf("") }
@@ -1713,8 +1546,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var renameText by remember { mutableStateOf("") }
     var renameTargetId by remember { mutableStateOf<String?>(null) }
     var isRenamingCollection by remember { mutableStateOf(false) }
-    var showPasteDialog by remember { mutableStateOf(false) }
-    var pasteText by remember { mutableStateOf("") }
     var showAiImportDialog by remember { mutableStateOf(false) }
     var aiImportTopic by remember { mutableStateOf("") }
     var aiImportResponse by remember { mutableStateOf("") }
@@ -2799,22 +2630,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         relationshipSourceIsCurrent = true
     }
 
-    fun parseAndImport(text: String): Boolean {
-        return try {
-            val parsed = parseKnowledgeOutline(text)
-            packages = packages + parsed.item
-            saveData()
-            Toast.makeText(
-                context,
-                "Imported " + parsed.item.title + " with " + parsed.nodeCount + " nested items.",
-                Toast.LENGTH_LONG
-            ).show()
-            true
-        } catch (error: Throwable) {
-            Toast.makeText(context, error.message ?: "The outline could not be imported.", Toast.LENGTH_LONG).show()
-            false
-        }
-    }
 
     LaunchedEffect(Unit) { initializeWorkspaces() }
 
@@ -3275,7 +3090,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     showHomeActionsMenu = false
                                     showAddCollectionDialog = false
                                     showAddNodeDialog = false
-                                    showPasteDialog = false
                                 }
                             }
                         )
@@ -3452,13 +3266,13 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Box(
                                     modifier = Modifier
                                         .height(48.dp)
-                                        .widthIn(min = 72.dp, max = 180.dp)
+                                        .widthIn(max = 180.dp)
                                         .clickable {
                                             searchFilterPkgId = null
                                             showStarredOnly = false
                                             selectedTagFilter = null
                                         }
-                                        .padding(horizontal = 14.dp),
+                                        .padding(start = 12.dp, end = 2.dp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     Text(
@@ -3471,8 +3285,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 Box(
                                     modifier = Modifier
                                         .height(48.dp)
-                                        .clickable { showWorkspaceMenu = true }
-                                        .padding(horizontal = 10.dp),
+                                        .width(24.dp)
+                                        .clickable { showWorkspaceMenu = true },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("▾", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3553,7 +3367,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     showHomeActionsMenu = false
                                     showAddCollectionDialog = false
                                     showAddNodeDialog = false
-                                    showPasteDialog = false
                                 }
                             },
                             label = {
@@ -3591,29 +3404,12 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                         showAddCollectionDialog = true
                                     })
                                     Divider()
-                                    DropdownMenuItem(text = { Text("Paste text") }, onClick = {
-                                        showHomeActionsMenu = false
-                                        showPasteDialog = true
-                                    })
                                     DropdownMenuItem(text = { Text("AI import") }, onClick = {
                                         showHomeActionsMenu = false
                                         aiImportTopic = ""
                                         aiImportResponse = ""
                                         showAiImportDialog = true
                                     })
-                                    DropdownMenuItem(text = { Text("Copy file prompt") }, onClick = {
-                                        showHomeActionsMenu = false
-                                        clipboardManager.setText(AnnotatedString(AI_PROMPT_FILE))
-                                        Toast.makeText(context, "File prompt copied.", Toast.LENGTH_SHORT).show()
-                                    })
-                                    Divider()
-                                    DropdownMenuItem(
-                                        text = { Text("Check link integrity") },
-                                        onClick = {
-                                            showHomeActionsMenu = false
-                                            showLinkIntegrityDialog = true
-                                        }
-                                    )
                                     Divider()
                                     DropdownMenuItem(text = { Text("Import backup") }, onClick = {
                                         showHomeActionsMenu = false
@@ -5165,27 +4961,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         )
     }
 
-    if (showPasteDialog) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
-            onDismissRequest = { showPasteDialog = false }, title = { Text("Paste Text Structure") },
-            text = { Column { Text("Paste your numbered text below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline); Spacer(Modifier.height(8.dp)); OutlinedTextField(shape = RectangleShape, value = pasteText, onValueChange = { pasteText = it }, modifier = Modifier.fillMaxWidth().height(250.dp), singleLine = false, maxLines = 20) } },
-            confirmButton = {
-                OutlinedButton(
-                    shape = RectangleShape,
-                    enabled = pasteText.isNotBlank(),
-                    onClick = {
-                        if (parseAndImport(pasteText)) {
-                            pasteText = ""
-                            showPasteDialog = false
-                        }
-                    }
-                ) { Text("Import") }
-            },
-            dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showPasteDialog = false }) { Text("Cancel") } }
-        )
-    }
-
     if (showRenameDialog) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false }, title = { Text("Rename item") },
@@ -5206,96 +4981,6 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
             },
             confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showLinkIntegrityDialog) {
-        val report = remember(packages) {
-            inspectLinkIntegrity(packages)
-        }
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.background,
-            onDismissRequest = { showLinkIntegrityDialog = false },
-            title = { Text("Link integrity") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (!report.hasIssues) {
-                        Text(
-                            "Everything looks good. No broken internal links were found.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Text(
-                            "${report.brokenContentLinkIds.size} broken internal " +
-                                if (report.brokenContentLinkIds.size == 1) "link" else "links",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (report.affectedItemTitles.isNotEmpty()) {
-                            Text(
-                                "Affected items",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            report.affectedItemTitles.forEach { title ->
-                                Text("• $title", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Text(
-                            "Repair removes only invalid internal links. Your items, notes, and attachments are not deleted.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                if (report.hasIssues) {
-                    OutlinedButton(shape = RectangleShape, onClick = {
-                        val brokenLinkIds = report.brokenContentLinkIds
-                        var removedLinks = 0
-                        fun repairNodes(nodes: List<Node>) {
-                            nodes.forEach { node ->
-                                val kept = node.contentLinks.filterNot { link ->
-                                    val remove = link.id in brokenLinkIds
-                                    if (remove) removedLinks++
-                                    remove
-                                }
-                                node.contentLinks = kept.toMutableList()
-                                repairNodes(node.nodes)
-                            }
-                        }
-                        packages.forEach { pkg ->
-                            val kept = pkg.contentLinks.filterNot { link ->
-                                val remove = link.id in brokenLinkIds
-                                if (remove) removedLinks++
-                                remove
-                            }
-                            pkg.contentLinks = kept.toMutableList()
-                            repairNodes(pkg.nodes)
-                        }
-                        saveData(markAsEdited = false)
-                        showLinkIntegrityDialog = false
-                        Toast.makeText(
-                            context,
-                            "Removed $removedLinks broken internal links",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }) { Text("Repair links") }
-                } else {
-                    OutlinedButton(shape = RectangleShape, onClick = { showLinkIntegrityDialog = false }) { Text("Done") }
-                }
-            },
-            dismissButton = {
-                if (report.hasIssues) {
-                    OutlinedButton(shape = RectangleShape, onClick = { showLinkIntegrityDialog = false }) { Text("Cancel") }
-                }
-            }
         )
     }
 
