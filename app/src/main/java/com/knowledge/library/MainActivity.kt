@@ -5031,7 +5031,52 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     OutlinedTextField(shape = RectangleShape, value = newNodeTitle, onValueChange = { newNodeTitle = it }, label = { Text("Enter name") }, singleLine = true)
                 }
             },
-            confirmButton = { OutlinedButton(shape = RectangleShape, onClick = { if (newNodeTitle.isNotBlank()) { val newNodes = if (currentPath.isEmpty()) selectedPkg?.nodes else currentPath.last().nodes; newNodes?.add(Node(title = newNodeTitle, lastEditedAt = System.currentTimeMillis())); saveData(); newNodeTitle = ""; showAddNodeDialog = false } }) { Text("Create") } },
+            confirmButton = {
+                OutlinedButton(
+                    shape = RectangleShape,
+                    onClick = {
+                        val cleanTitle = newNodeTitle.trim()
+                        if (cleanTitle.isNotEmpty()) {
+                            val owner = packages.firstOrNull { it.id == selectedPkgId }
+                            if (owner == null) {
+                                Toast.makeText(context, "Could not find the parent item. Please reopen it and try again.", Toast.LENGTH_LONG).show()
+                            } else {
+                                var destinationNodes = owner.nodes
+                                var pathResolved = true
+                                for (parentId in currentPathIds) {
+                                    val parentNode = destinationNodes.firstOrNull { it.id == parentId }
+                                    if (parentNode == null) {
+                                        pathResolved = false
+                                        break
+                                    }
+                                    destinationNodes = parentNode.nodes
+                                }
+
+                                if (!pathResolved) {
+                                    Toast.makeText(context, "Could not find this item's parent path. Please reopen the item and try again.", Toast.LENGTH_LONG).show()
+                                } else {
+                                    val now = System.currentTimeMillis()
+                                    destinationNodes.add(
+                                        Node(
+                                            title = cleanTitle,
+                                            lastEditedAt = now
+                                        )
+                                    )
+                                    currentPath.lastOrNull()?.lastEditedAt = now
+                                    owner.lastEditedAt = now
+                                    packages = packages.toList()
+                                    saveData()
+                                    newNodeTitle = ""
+                                    showAddNodeDialog = false
+                                    Toast.makeText(context, "Child item created.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Create")
+                }
+            },
             dismissButton = { OutlinedButton(shape = RectangleShape, onClick = { showAddNodeDialog = false }) { Text("Cancel") } }
         )
     }
