@@ -1447,6 +1447,9 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
     var pendingSingleItemExport by remember { mutableStateOf<LibraryPackage?>(null) }
     var pendingSingleItemExportRelationships by remember { mutableStateOf<List<ItemRelationship>>(emptyList()) }
     var refreshCounter by remember { mutableStateOf(0) }
+    // Child nodes are stored in mutable lists; this revision explicitly refreshes
+    // the currently open item's LazyColumn after a child is added.
+    var itemChildrenRefreshCounter by remember { mutableStateOf(0) }
     
     val selectedPkg = packages.find { it.id == selectedPkgId }
     val currentPath = if (selectedPkg != null) {
@@ -1462,7 +1465,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
         if (currentPath.isEmpty()) selectedPkg.nodes else currentPath.last().nodes
     } else mutableListOf()
     
-    val itemReferences = remember(packages) {
+    val itemReferences = remember(packages, itemChildrenRefreshCounter) {
         val refs = mutableListOf<ItemReference>()
         packages.forEach { pkg ->
             refs.add(ItemReference(pkg.id, pkg.title, pkg.id, emptyList(), pkg.title))
@@ -4094,7 +4097,8 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                     saveData()
                 }
 
-                LazyColumn(state = listState) {
+                key(pageKey, itemChildrenRefreshCounter) {
+                    LazyColumn(state = listState) {
                     item {
                         Column(
                             modifier = Modifier
@@ -4417,6 +4421,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                 saveData()
                             }
                         )
+                    }
                     }
                 }
             }
@@ -5066,6 +5071,7 @@ fun LibraryApp(isDarkMode: Boolean, onToggleDarkMode: (Boolean) -> Unit) {
                                     owner.lastEditedAt = now
                                     packages = packages.toList()
                                     saveData()
+                                    itemChildrenRefreshCounter++
                                     newNodeTitle = ""
                                     showAddNodeDialog = false
                                     Toast.makeText(context, "Child item created.", Toast.LENGTH_SHORT).show()
