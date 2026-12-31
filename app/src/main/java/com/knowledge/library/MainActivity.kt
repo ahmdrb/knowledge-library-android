@@ -1340,19 +1340,24 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         // numbered line follows the previous one and its indentation does not
         // move back to the left. Keep that sequence at the previous resolved
         // depth instead of turning each number into a deeper child.
+        val previousNumber = previousEntryLocalNumber
+        val previousDepth = previousEntryDepth
+        val previousIndent = previousEntryIndent
+        val previousPathDepth = previousEntryPathDepth
+        val previousHeadingDepth = previousEntryHeadingDepth
         val isConsecutiveLocalSibling =
             entry.localNumber != null &&
-                previousEntryLocalNumber != null &&
-                entry.localNumber == previousEntryLocalNumber + 1 &&
-                previousEntryDepth != null &&
-                previousEntryIndent != null &&
-                entry.indent >= previousEntryIndent &&
+                previousNumber != null &&
+                entry.localNumber == previousNumber + 1 &&
+                previousDepth != null &&
+                previousIndent != null &&
+                entry.indent >= previousIndent &&
                 entry.pathDepth == 0 &&
-                previousEntryPathDepth == 0 &&
+                previousPathDepth == 0 &&
                 entry.headingDepth == 0 &&
-                previousEntryHeadingDepth == 0
+                previousHeadingDepth == 0
         if (isConsecutiveLocalSibling) {
-            depth = previousEntryDepth!!
+            depth = previousDepth!!
         }
 
         val maximum = (stack.lastOrNull()?.depth ?: -1) + 1
