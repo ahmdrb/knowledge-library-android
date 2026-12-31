@@ -224,22 +224,22 @@ Foundations
 
 1. Terminology
 2. Historical Development
-   1. Ancient Perspectives
-      1. Early Theories
-      2. Foundational Thinkers
-   2. Medieval Perspectives
-      1. Medical Interpretations
-      2. Cultural Interpretations
+    1. Ancient Perspectives
+        1. Early Theories
+        2. Foundational Thinkers
+    2. Medieval Perspectives
+        1. Medical Interpretations
+        2. Cultural Interpretations
 3. Classification
-   1. Major Categories
-      1. Category One
-      2. Category Two
-   2. Classification Principles
+    1. Major Categories
+        1. Category One
+        2. Category Two
+    2. Classification Principles
 
 The example illustrates formatting only. Generate the actual concepts appropriate to the requested subject.
 Important: the root and its direct children have the same indentation, but they are distinguished because the root is unnumbered and appears alone on the first line. Do not indent the root's direct children by four spaces.
 Use ordinary ASCII spaces only. Never use tabs, nonbreaking spaces, or other whitespace characters for indentation.
-Every child must appear after its parent. Siblings must have identical indentation. Never skip a hierarchy level.
+Every child must appear after its parent. Siblings must have identical indentation. Every numbered sibling in the same list must begin at exactly the same horizontal position. Never increase indentation from "1. Child" to "2. Child" or "3. Child". Only increase indentation when beginning a new child list under the immediately preceding parent. Never skip a hierarchy level.
 
 8. LOCAL NUMBERING VALIDATION
 Before output, verify numbering independently within each parent.
@@ -1238,7 +1238,13 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     val numberPattern = Regex("^(\\d+(?:\\.\\d+)*[.)]?|[A-Za-z][.)])\\s+(.+)$")
     val headingPattern = Regex("^(#{1,6})\\s+(.+)$")
     val bulletPattern = Regex("^[-*+]\\s+(.+)$")
-    data class Entry(val indent: Int, val title: String, val pathDepth: Int, val headingDepth: Int)
+    data class Entry(
+        val indent: Int,
+        val title: String,
+        val pathDepth: Int,
+        val headingDepth: Int,
+        val localNumber: Int? = null
+    )
     val entries = mutableListOf<Entry>()
     var ignored = 0
 
@@ -1257,14 +1263,20 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         val heading = headingPattern.find(body)
         if (heading != null) {
             val title = clean(heading.groupValues[2])
-            if (title.isNotBlank()) entries.add(Entry(indent, title, 0, (heading.groupValues[1].length - 2).coerceAtLeast(0)))
+            if (title.isNotBlank()) {
+                entries.add(Entry(indent, title, 0, (heading.groupValues[1].length - 2).coerceAtLeast(0)))
+            }
             continue
         }
         val number = numberPattern.find(body)
         if (number != null) {
             val path = number.groupValues[1].trimEnd('.', ')')
             val title = clean(number.groupValues[2])
-            if (title.isNotBlank()) entries.add(Entry(indent, title, path.split(".").size - 1, 0))
+            if (title.isNotBlank()) {
+                val pathDepth = path.split(".").size - 1
+                val localNumber = if (pathDepth == 0) path.toIntOrNull() else null
+                entries.add(Entry(indent, title, pathDepth, 0, localNumber))
+            }
             continue
         }
         if (bullet != null) {
@@ -1301,8 +1313,18 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     val base = levels.firstOrNull() ?: 0
     val time = System.currentTimeMillis()
     val item = LibraryPackage(title = rootTitle, lastEditedAt = time)
-    val stack = mutableListOf<Pair<Int, Node>>()
+    data class StackEntry(
+        val depth: Int,
+        val node: Node,
+        val localNumber: Int?
+    )
+    val stack = mutableListOf<StackEntry>()
     var adjusted = 0
+    var previousEntryDepth: Int? = null
+    var previousEntryLocalNumber: Int? = null
+    var previousEntryIndent: Int? = null
+    var previousEntryPathDepth: Int? = null
+    var previousEntryHeadingDepth: Int? = null
 
     entries.forEach { entry ->
         // Snap to the nearest indentation tier, not the lower tier.
@@ -1311,14 +1333,36 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         val relativeIndent = (entry.indent - base).coerceAtLeast(0)
         val byIndent = ((relativeIndent + step / 2) / step).coerceAtLeast(0)
         var depth = maxOf(byIndent, entry.pathDepth, entry.headingDepth)
-        val maximum = (stack.lastOrNull()?.first ?: -1) + 1
+
+        // Some rich-text/clipboard paths progressively indent each subsequent
+        // numbered list item even though they are siblings. Under this app's
+        // local-numbering convention, 1., 2., 3. are siblings when the next
+        // numbered line follows the previous one and its indentation does not
+        // move back to the left. Keep that sequence at the previous resolved
+        // depth instead of turning each number into a deeper child.
+        val isConsecutiveLocalSibling =
+            entry.localNumber != null &&
+                previousEntryLocalNumber != null &&
+                entry.localNumber == previousEntryLocalNumber + 1 &&
+                previousEntryDepth != null &&
+                previousEntryIndent != null &&
+                entry.indent >= previousEntryIndent &&
+                entry.pathDepth == 0 &&
+                previousEntryPathDepth == 0 &&
+                entry.headingDepth == 0 &&
+                previousEntryHeadingDepth == 0
+        if (isConsecutiveLocalSibling) {
+            depth = previousEntryDepth!!
+        }
+
+        val maximum = (stack.lastOrNull()?.depth ?: -1) + 1
         if (depth > maximum) {
             depth = maximum.coerceAtLeast(0)
             adjusted++
         }
-        while (stack.isNotEmpty() && stack.last().first >= depth) stack.removeAt(stack.lastIndex)
+        while (stack.isNotEmpty() && stack.last().depth >= depth) stack.removeAt(stack.lastIndex)
         val node = Node(title = entry.title, lastEditedAt = time)
-        val parent = stack.lastOrNull()?.takeIf { it.first == depth - 1 }?.second
+        val parent = stack.lastOrNull()?.takeIf { it.depth == depth - 1 }?.node
         if (parent == null) {
             if (depth > 0) adjusted++
             item.nodes.add(node)
@@ -1326,7 +1370,13 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         } else {
             parent.nodes.add(node)
         }
-        stack.add(depth to node)
+        stack.add(StackEntry(depth, node, entry.localNumber))
+
+        previousEntryDepth = depth
+        previousEntryLocalNumber = entry.localNumber
+        previousEntryIndent = entry.indent
+        previousEntryPathDepth = entry.pathDepth
+        previousEntryHeadingDepth = entry.headingDepth
     }
 
     var count = 0
