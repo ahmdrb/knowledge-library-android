@@ -239,7 +239,18 @@ Foundations
 The example illustrates formatting only. Generate the actual concepts appropriate to the requested subject.
 Important: the root and its direct children have the same indentation, but they are distinguished because the root is unnumbered and appears alone on the first line. Do not indent the root's direct children by four spaces.
 Use ordinary ASCII spaces only. Never use tabs, nonbreaking spaces, or other whitespace characters for indentation.
-Every child must appear after its parent. Siblings must have identical indentation. Every numbered sibling in the same list must begin at exactly the same horizontal position. Never increase indentation from "1. Child" to "2. Child" or "3. Child". Only increase indentation when beginning a new child list under the immediately preceding parent. Never skip a hierarchy level.
+Every child must appear after its parent. Siblings must have identical indentation. Every numbered sibling in the same list must begin at exactly the same horizontal position. Never increase indentation from "1. Child" to "2. Child" or "3. Child". Only increase indentation when beginning a new child list under the immediately preceding parent. After finishing all children of a numbered item, return to the exact indentation of that item's parent before writing the next sibling. For example:
+6. Health and Medicine
+    1. Health Determinants
+        1. Biological Factors
+        2. Behavioral Factors
+    2. Disease and Pathology
+        1. Infectious Diseases
+        2. Chronic Diseases
+    3. Medical Practice
+        1. Diagnosis
+        2. Treatment
+Never skip a hierarchy level.
 
 8. LOCAL NUMBERING VALIDATION
 Before output, verify numbering independently within each parent.
@@ -1316,7 +1327,8 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
     data class StackEntry(
         val depth: Int,
         val node: Node,
-        val localNumber: Int?
+        val localNumber: Int?,
+        val indent: Int
     )
     val stack = mutableListOf<StackEntry>()
     var adjusted = 0
@@ -1360,6 +1372,41 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
             depth = previousDepth!!
         }
 
+        // When a numbered list's previous item had its own children, the
+        // previous line belongs to that nested list, not to the parent list.
+        // Look back through the still-open ancestors for the previous local
+        // sibling (N-1). If it is an ancestor above the completed subtree and
+        // its indentation is close to this line, return to that ancestor's
+        // depth. This handles transitions such as:
+        //   1. Health Determinants
+        //       1. Biological Factors
+        //       ...
+        //       5. Healthcare Access
+        //   2. Disease and Pathology
+        val currentStackDepth = stack.lastOrNull()?.depth ?: -1
+        val returningToAncestorSibling = if (
+            entry.localNumber != null &&
+            entry.localNumber > 1 &&
+            entry.pathDepth == 0 &&
+            entry.headingDepth == 0 &&
+            currentStackDepth >= 0
+        ) {
+            stack.filter { candidate ->
+                candidate.localNumber == entry.localNumber - 1 &&
+                    candidate.depth < currentStackDepth &&
+                    candidate.depth <= byIndent
+            }.minWithOrNull(
+                compareBy<StackEntry> { kotlin.math.abs(it.indent - entry.indent) }
+                    .thenByDescending { it.depth }
+            )?.takeIf { candidate ->
+                kotlin.math.abs(candidate.indent - entry.indent) <= step
+            }
+        } else null
+
+        if (returningToAncestorSibling != null) {
+            depth = returningToAncestorSibling.depth
+        }
+
         val maximum = (stack.lastOrNull()?.depth ?: -1) + 1
         if (depth > maximum) {
             depth = maximum.coerceAtLeast(0)
@@ -1375,7 +1422,7 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         } else {
             parent.nodes.add(node)
         }
-        stack.add(StackEntry(depth, node, entry.localNumber))
+        stack.add(StackEntry(depth, node, entry.localNumber, entry.indent))
 
         previousEntryDepth = depth
         previousEntryLocalNumber = entry.localNumber
