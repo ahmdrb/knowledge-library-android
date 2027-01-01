@@ -1385,6 +1385,7 @@ fun parseKnowledgeOutline(rawText: String): KnowledgeOutlineImportPreview {
         //   2. Disease and Pathology
         val currentStackDepth = stack.lastOrNull()?.depth ?: -1
         val returningToAncestorSibling = if (
+            !isConsecutiveLocalSibling &&
             entry.localNumber != null &&
             entry.localNumber > 1 &&
             entry.pathDepth == 0 &&
